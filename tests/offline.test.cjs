@@ -1,5 +1,6 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
+const { createHash } = require('node:crypto')
 const { execFileSync } = require('node:child_process')
 const { readFileSync, mkdtempSync, copyFileSync, unlinkSync, rmdirSync } = require('node:fs')
 const { tmpdir } = require('node:os')
@@ -13,6 +14,21 @@ function build() {
 }
 const html = build()
 test('同一入力でバイト単位に再現できる', () => assert.deepEqual(build(), html))
+test('生成HTMLのCSPは埋め込んだJSとCSSのハッシュだけを許可する', () => {
+  const source = html.toString('utf8')
+  const policy = source.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)[1]
+  const directives = policy.split(';').map(value => value.trim())
+  for (const name of ['default-src', 'connect-src', 'base-uri', 'form-action']) {
+    assert.ok(directives.includes(name + " 'none'"))
+  }
+  for (const tag of ['script', 'style']) {
+    const blocks = [...source.matchAll(new RegExp('<' + tag + '>(.*?)</' + tag + '>', 'gs'))]
+    assert.equal(blocks.length, 1)
+    const hash = createHash('sha256').update(blocks[0][1]).digest('base64')
+    assert.deepEqual(directives.filter(d => d.startsWith(tag + '-src')),
+      [tag + "-src 'sha256-" + hash + "'"])
+  }
+})
 
 for (const channel of ['chrome', 'msedge']) {
   test(channel + ' 単一HTMLの初回起動と遮断検知', async t => {
@@ -69,12 +85,16 @@ for (const channel of ['chrome', 'msedge']) {
       assert.deepEqual(events, [])
       assert.deepEqual(await page.evaluate(() => window.violations), [])
 
-      // Only after the clean run, deliberately exercise both CSP guards offline.
+      // Exercise the connection guard first so a script alert cannot mask a missing network alert.
+      await page.evaluate(() => fetch('https://offboard.invalid/check').catch(() => {}))
+      await page.waitForFunction(() => window.violations.includes('connect-src'))
+      assert.match(await page.locator('#status').textContent(), /遮断/)
+      await page.locator('#draw').click()
+      assert.match(await page.locator('#status').textContent(), /遮断/)
       await page.evaluate(async () => {
         const script = document.createElement('script')
         script.textContent = 'window.untrusted = true'
         document.body.append(script)
-        await fetch('https://offboard.invalid/check').catch(() => {})
       })
       await page.waitForFunction(() => window.violations.includes('connect-src') &&
         window.violations.some(d => d.startsWith('script-src')))
