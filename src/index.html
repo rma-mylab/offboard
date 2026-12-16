@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="@@policy@@">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Offboard</title>
+<style>@@css@@</style>
+</head>
+<body>
+<header>
+  @@logo@@
+  <strong>Offboard</strong>
+  <span>無題のボード</span>
+  <button id="about" type="button">ライセンス</button>
+</header>
+<main>
+  <canvas aria-label="ボードの描画領域"></canvas>
+  <div class="editor">
+    <input aria-label="カードの文字" placeholder="文字を入力" maxlength="40" autocomplete="off" spellcheck="false">
+    <button id="draw" type="button">反映</button>
+  </div>
+</main>
+<footer><span id="status" role="status">起動中</span><span>開発版・保存機能なし</span></footer>
+<dialog aria-labelledby="heading">
+  <h2 id="heading">ライセンス</h2>
+  <pre>@@license@@</pre>
+  <button id="close" type="button">閉じる</button>
+</dialog>
+<script>@@js@@</script>
+</body>
+</html>

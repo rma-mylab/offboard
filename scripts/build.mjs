@@ -1,0 +1,30 @@
+import { createHash } from 'node:crypto'
+import { readFile, mkdir, writeFile } from 'node:fs/promises'
+
+const root = new URL('../', import.meta.url)
+const inputs = ['src/index.html', 'src/style.css', 'src/app.js', 'src/logo.svg', 'LICENSE']
+const [template, css, js, logo, license] = await Promise.all(inputs.map(async path =>
+  (await readFile(new URL(path, root), 'utf8')).replace(/\r\n?/g, '\n')
+))
+const hash = text => createHash('sha256').update(text).digest('base64')
+if (/<\/script/i.test(js) || /<\/style/i.test(css)) throw Error('Unsafe inline closing tag')
+const fields = {
+  policy: [
+    "default-src 'none'", "base-uri 'none'", "form-action 'none'",
+    "connect-src 'none'", "object-src 'none'", "worker-src 'none'",
+    "script-src 'sha256-" + hash(js) + "'",
+    "style-src 'sha256-" + hash(css) + "'"
+  ].join('; '),
+  css, js, logo,
+  license: license.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+}
+const html = template.replace(/@@(\w+)@@/g, (_, key) => {
+  if (!Object.hasOwn(fields, key)) throw Error('Unknown template field: ' + key)
+  const value = fields[key]
+  delete fields[key]
+  return value
+})
+if (Object.keys(fields).length) throw Error('Missing template field')
+await mkdir(new URL('dist/', root), { recursive: true })
+await writeFile(new URL('dist/offboard.html', root), html)
+console.log('dist/offboard.html  SHA-256 (base64) ' + hash(html))
