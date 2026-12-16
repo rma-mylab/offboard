@@ -8,8 +8,11 @@ document.addEventListener('securitypolicyviolation', () => {
 const canvas = document.querySelector('canvas')
 const ctx = canvas.getContext('2d')
 const input = document.querySelector('input')
-let text = ''
+const board = new Board()
+const card = board.create('card', { z: 0, text: '' })
+board.load([card])
 function render() {
+  const { text } = board.get(card.id)
   const { width, height } = canvas.getBoundingClientRect()
   const scale = Math.min(2, window.devicePixelRatio)
   canvas.width = Math.round(width * scale)
@@ -29,7 +32,9 @@ function render() {
   canvas.setAttribute('aria-label', text || '最初のメモ')
 }
 function commit() {
-  text = input.value
+  if (input.value !== board.get(card.id).text) {
+    board.edit({ update: [{ ...card, text: input.value }] })
+  }
   render()
   if (!blocked) statusLine.textContent = 'キャンバスに反映しました'
 }

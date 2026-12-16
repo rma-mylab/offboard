@@ -4,7 +4,7 @@
   "license": "MIT",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test tests/offline.test.cjs"
+    "test": "node --expose-gc --test tests/board.test.cjs tests/offline.test.cjs"
   },
   "devDependencies": {
     "playwright-core": "1.62.1"
