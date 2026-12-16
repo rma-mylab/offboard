@@ -1,39 +1,136 @@
+/* org-transition-maker v2.1.1 の操作部品を基に調整。Copyright (c) 2026 R.Matsu, MIT */
 * { box-sizing: border-box }
+[hidden] { display: none !important }
 body {
-  margin: 0; height: 100dvh; display: grid; grid-template-rows: auto minmax(0,1fr) auto auto;
-  font: 14px/1.5 system-ui, sans-serif; color: #192740;
+  --paper: #fff; --bg: #f5f6f8; --hover: #f2f4f7; --line: #e5e7eb; --ink: #1b1f24;
+  --muted: #6b7280; --tint: #eff6ff; --sel: #2f6feb; --accent: #2563eb;
+  --radius: 8px; --control: 32px; --shadow: 0 8px 24px rgba(16,24,40,.12);
+  --panel: 340px;
+  margin: 0; height: 100dvh; display: grid;
+  grid-template: "top top top" 56px "tools board props" minmax(0,1fr) "bottom bottom bottom" auto / auto minmax(0,1fr) auto;
+  color: var(--ink); background: var(--bg);
+  font: 14px/1.5 "BIZ UDPGothic","BIZ UDPゴシック","Hiragino Sans",Meiryo,sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
-header, footer, .editor { display: flex; align-items: center; gap: 10px }
-header { padding: 12px 18px; border-bottom: 1px solid #dae1eb }
-strong { font-size: 20px; letter-spacing: -.6px }
-header span { margin-left: 8px; padding-left: 18px; border-left: 1px solid #dae1eb }
-footer { justify-content: space-between; padding: 9px 16px; font-size: 12px; border-top: 1px solid #dae1eb }
-header span, footer { color: #52637c }
-main { position: relative; overflow: hidden; background: #f6f8fc }
-canvas { display: block; width: 100%; height: 100% }
-.editor {
-  width: min(360px, 94%); padding: 7px; background: white; border: 1px solid #dae1eb;
-  border-radius: 12px; box-shadow: 0 5px 16px #233d6b0e;
+body.dark {
+  color-scheme: dark;
+  --paper: #1b2230; --bg: #101621; --hover: #2d3748; --line: #394456; --ink: #f2f4f7;
+  --muted: #bac5d5; --tint: #20395c; --sel: #80b1ff;
 }
-input, button { font: inherit; color: inherit; border: 0; border-radius: 7px; padding: 8px 12px }
-input { min-width: 0; flex: 1 }
-button { background: #2563eb; color: white; cursor: pointer; white-space: nowrap }
-button:hover { background: #1d4ed8 }
-#about { margin-left: auto; color: #334155; background: #f1f5f9 }
-:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px }
-dialog { border: 0; border-radius: 14px; padding: 24px; width: min(660px, 94%) }
-dialog::backdrop { background: #16223e66 }
-pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px }
-@media(max-width: 440px) { header span { display: none } }
-@media(max-height: 330px) { main { overflow: auto } canvas { min-height: 220px } }
-header { flex-wrap: wrap; padding: 8px 14px }
-header label { display: flex; align-items: center; gap: 6px }
-#background { padding: 0; width: 32px; flex: none }
-nav { display: flex; align-items: center; gap: 6px; padding: 8px 14px; overflow-x: auto; border-top: 1px solid #dae1eb }
-nav button, select { background: #eff4fc; color: #234475; font: inherit; padding: 7px 10px; border-radius: 7px; border: 0 }
-nav button:hover { background: #dbeafe }
-button:disabled { opacity: .45; cursor: default }
-output { min-width: 55px; text-align: center }
-canvas { touch-action: none }
-canvas.pan { cursor: grab }
+button, input, select {
+  font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 0 12px; height: var(--control); min-width: 0;
+}
+button, select { cursor: pointer }
+button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  font-weight: 600; white-space: nowrap; flex: none; transition: background .12s,border-color .12s;
+}
+button:hover:enabled { background: var(--hover) }
+button:disabled { opacity: .35; cursor: default }
+button.icon { width: var(--control); padding: 0 }
+button.primary { color: white; background: var(--accent); border-color: var(--accent) }
+button.primary:hover:enabled { background: #1d4ed8 }
+:focus-visible { outline: 2px solid var(--sel); outline-offset: -2px }
+svg.i, #palette svg {
+  width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none;
+  stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+svg.caret { width: 12px; height: 12px }
+header, nav, aside, .popup, dialog, [popover] {
+  color: var(--ink); background: var(--paper); border: 1px solid var(--line);
+}
+header, nav, .brand, .actions, .modes, .zoom { display: flex; align-items: center }
+header { grid-area: top; gap: 12px; padding: 0 14px; border-width: 0 0 1px }
+.brand { flex: 1; min-width: 0; gap: 10px; white-space: nowrap }
+.brand svg { flex: none }
+.name { font-weight: 700; padding: 6px 8px; text-overflow: ellipsis; overflow: hidden }
+strong { font-size: 16px; letter-spacing: -.5px }
+.divider { width: 1px; height: 22px; margin: 0 4px; background: var(--line); flex: none }
+.actions { gap: 6px }
+.actions button:not(.primary), nav button, #tools button, .popup button, [popover] button, #closePanel {
+  border-color: transparent; background: transparent;
+}
+.actions button[aria-expanded=true], #tools button[aria-pressed=true], [popover] button[aria-pressed=true] {
+  background: var(--tint); border-color: var(--sel);
+}
+.modes { background: var(--hover); border-radius: 9px; padding: 3px; gap: 2px }
+.modes button { border: none; background: transparent; height: 26px; border-radius: 7px; color: var(--muted); gap: 5px }
+.modes button[aria-pressed=true] { color: var(--ink); background: var(--paper); box-shadow: 0 1px 2px rgba(16,24,40,.12) }
+nav { grid-area: bottom; gap: 4px; padding: 6px 14px; border-width: 1px 0 0; white-space: nowrap }
+nav select { padding: 0 6px }
+#activeTool { font-weight: 600; margin: 0 6px }
+#status { color: var(--muted); overflow: hidden; text-overflow: ellipsis }
+.saving { font-size: 13px; color: var(--muted); margin-left: auto; padding-left: 10px }
+.zoom { margin-left: 12px; gap: 2px; border: 1px solid var(--line); border-radius: 10px; padding: 3px; box-shadow: 0 4px 12px rgba(16,24,40,.10) }
+.zoom button { height: 28px }
+#reset { min-width: 48px; padding: 0 4px; color: var(--muted) }
+#tools { grid-area: tools; overflow: auto; width: 162px; padding: 16px 10px; border-width: 0 1px 0 0 }
+#palette { display: grid; gap: 3px }
+#palette button { justify-content: start; gap: 9px; padding: 0 9px; font-weight: 400 }
+#palette button[aria-pressed=true] { font-weight: 600 }
+kbd { font: 12px system-ui; color: var(--muted); margin-left: auto }
+#tools #pin { width: 100%; margin-top: 12px; border-color: var(--line) }
+#tools #pin[aria-pressed=true] { color: white; background: var(--accent) }
+#properties { grid-area: props; display: flex; width: min(calc(var(--panel) + 8px),65vw,calc(100vw - 168px)); border: none; min-height: 0 }
+#splitter { flex: 0 0 8px; background: var(--line); cursor: col-resize; touch-action: none }
+#splitter:hover, #splitter:focus-visible, body.resizing #splitter { background: var(--sel) }
+body.resizing { cursor: col-resize; user-select: none }
+.panelBody { flex: 1; min-width: 0; overflow: auto; padding: 16px; border-left: 1px solid var(--line) }
+#closePanel { position: sticky; top: 0; float: right; margin: -4px -6px 0 8px; background: var(--paper) }
+h2 { font-size: 16px; margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line) }
+#tools h2 { padding-left: 8px }
+h3 { font-size: 14px; margin: 16px 0 6px }
+p { color: var(--muted); overflow-wrap: anywhere; white-space: pre-line; margin: 4px 0 10px }
+section + section { border-top: 1px solid var(--line); margin-top: 16px }
+label { display: flex; align-items: center; justify-content: space-between; color: var(--muted); margin: 10px 0 }
+input, select { border-radius: 7px; padding: 6px 8px }
+input[type=color] { padding: 3px; width: 48px; cursor: pointer }
+.editor input { width: 100% }
+.editor input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px #2563eb26; outline: none }
+#draw { margin-top: 8px }
+main { grid-area: board; position: relative; overflow: hidden }
+canvas { display: block; width: 100%; height: 100%; touch-action: none }
+canvas.pan, canvas.hand { cursor: grab }
 canvas.drag { cursor: grabbing }
+dialog, [popover], .popup { border-radius: 12px; padding: 6px; box-shadow: var(--shadow) }
+.popup { position: absolute; max-width: 100%; max-height: 100%; overflow: auto; white-space: nowrap }
+#context, [popover] { width: min(230px,100%) }
+[popover] { position: fixed; width: min(230px,calc(100vw - 16px)); inset: auto; margin: 0; max-height: 75dvh }
+#context button, [popover] button { width: 100%; justify-content: start; gap: 10px; height: auto; padding: 8px 10px; font-weight: 400 }
+[popover] small { color: var(--muted); margin-left: auto }
+[popover] > small { display: block; padding: 8px 10px }
+hr { border: 0; border-top: 1px solid var(--line); margin: 6px 4px }
+dialog { padding: 24px; width: min(660px,94%) }
+dialog::backdrop { background: rgba(16,24,40,.45) }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px }
+@media(max-width:1150px) {
+  header button span, header .caret, header .divider { display: none }
+  header button:not(.icon) { width: var(--control); padding: 0; gap: 0 }
+}
+@media(max-width:1060px) {
+  #tools { width: 54px; padding: 10px 6px }
+  #tools h2, #palette span, #palette kbd, .saving { display: none }
+  #palette button { justify-content: center }
+  #pin { padding: 0; font-size: 12px }
+  .zoom { margin-left: auto }
+}
+@media(max-width:720px) {
+  body { grid-template-rows: auto minmax(0,1fr) auto }
+  header { flex-wrap: wrap; gap: 4px; padding: 6px 8px }
+  .brand { flex: 1 0 100% }
+  .actions { gap: 2px }
+  nav { flex-wrap: wrap; padding: 6px; gap: 2px }
+  #status { max-width: 40vw; white-space: normal; overflow-wrap: anywhere }
+  .zoom { margin-left: 0 }
+  #properties { grid-area: 2 / 1 / 3 / -1; justify-self: end; z-index: 1; width: min(calc(var(--panel) + 8px),100vw - 56px); box-shadow: var(--shadow) }
+}
+@media(max-width:360px) {
+  header { gap: 2px; padding-inline: 4px }
+  .actions { gap: 0 }
+  header button.icon, header button:not(.icon) { width: 29px }
+}
+body.focus main { grid-area: 1 / 1 / -1 / -1 }
+body.focus > :is(header, aside, nav) { visibility: hidden; z-index: 2 }
+body.focus.peek > :is(header, aside, nav) { visibility: visible }
+body.focus #floating { display: none }
