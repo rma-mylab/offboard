@@ -32,6 +32,8 @@ function render() {
   byId('back').disabled = !(camera.past.length || wheelStart)
   byId('next').disabled = !camera.future.length || !!wheelStart
   byId('selection').disabled = !selected.size
+  if (drag || wheelStart) floating.hidden = true
+  else updatePanels()
 }
 
 function refresh() {
@@ -39,6 +41,7 @@ function refresh() {
 }
 
 function resize() {
+  closeContext()
   const rect = canvas.getBoundingClientRect()
   width = rect.width
   height = rect.height
@@ -61,6 +64,7 @@ function finishWheel() {
 function navigate(target) {
   if (!target || drag) return
   finishWheel()
+  closeContext()
   const start = camera.view
   camera.view = target
   camera.commit(start)
@@ -87,6 +91,7 @@ for (const id of ['back', 'next']) {
 
 canvas.addEventListener('wheel', event => {
   event.preventDefault()
+  closeContext()
   if (drag || !event.deltaY) return
   const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1
   const target = zoomAt(camera.view, event.offsetX - width / 2, event.offsetY - height / 2,
@@ -110,18 +115,6 @@ function endDrag(cancel) {
   refresh()
 }
 
-window.addEventListener('keydown', e => {
-  if (composing || e.isComposing || dialog.open || e.target.matches('input, select, textarea')) return
-  if (e.code === 'Space' && !e.target.matches('button')) {
-    e.preventDefault()
-    canvas.classList.add('pan')
-  }
-  if (e.key === 'Escape') {
-    endDrag(true)
-    selected.clear()
-    refresh()
-  }
-})
 window.addEventListener('keyup', e => {
   if (e.code === 'Space') canvas.classList.remove('pan')
 })
@@ -136,14 +129,18 @@ canvas.onpointerdown = e => {
   e.preventDefault()
   canvas.focus({ preventScroll: true })
   finishWheel()
-  if (e.button === 1 || canvas.classList.contains('pan')) {
+  if (tool === 'H' || e.button === 1 || canvas.classList.contains('pan')) {
     drag = { id: e.pointerId, start: camera.view, x: e.clientX, y: e.clientY }
     canvas.setPointerCapture(e.pointerId)
     canvas.classList.add('drag')
     return
   }
-  const p = worldAt(camera.view, e.offsetX - width / 2, e.offsetY - height / 2)
-  const hit = items.findLast(i => p.x >= i.x && p.x <= i.x + i.w && p.y >= i.y && p.y <= i.y + i.h)
+  const hit = hitAt(e)
+  if (tool === 'T' && hit?.id === card.id) return editCard()
+  if (tool !== 'V') {
+    announce('このツールの作成・消去機能は開発予定です')
+    return
+  }
   if (!e.shiftKey) selected.clear()
   if (hit && !selected.delete(hit.id)) selected.add(hit.id)
   refresh()
@@ -163,25 +160,29 @@ canvas.onpointercancel = canvas.onlostpointercapture = e => {
 
 function commit() {
   if (input.value !== board.get(card.id).text) {
-    board.edit({ update: [{ ...card, text: input.value }] })
+    board.edit({ update: [{ ...board.get(card.id), text: input.value }] })
   }
-  items = board.snapshot()
-  canvas.setAttribute('aria-label', input.value || '最初のメモ')
-  cancelAnimationFrame(frame)
-  render()
-  if (!blocked) statusLine.textContent = 'キャンバスに反映しました'
+  syncBoard()
+  if (tool === 'T') completeTool()
+  if (body.classList.contains('focus')) {
+    canvas.focus()
+    body.classList.remove('peek')
+  }
+  announce('キャンバスに反映しました')
 }
 let composing = false
-input.addEventListener('compositionstart', () => { composing = true })
-input.addEventListener('compositionend', () => { composing = false })
+document.addEventListener('compositionstart', () => { composing = true })
+document.addEventListener('compositionend', () => { composing = false })
 input.addEventListener('keydown', event => {
-  if (event.key === 'Enter' && !event.isComposing && !composing) commit()
+  if (event.isComposing || composing || event.keyCode === 229) return
+  if (event.key === 'Enter') commit()
+  if (event.key === 'Escape') {
+    input.value = board.get(card.id).text
+    cancelTool()
+    canvas.focus()
+    body.classList.remove('peek')
+  }
 })
 document.querySelector('#draw').onclick = commit
 const dialog = document.querySelector('dialog')
-document.querySelector('#about').onclick = () => dialog.showModal()
 document.querySelector('#close').onclick = () => dialog.close()
-canvas.setAttribute('aria-label', '最初のメモ')
-new ResizeObserver(resize).observe(canvas)
-resize()
-statusLine.textContent = '起動完了'

@@ -120,6 +120,8 @@ class Board {
     return true
   }
 
+  get canUndo() { return this.#past.length > 0 }
+  get canRedo() { return this.#future.length > 0 }
   undo() { return this.#replay(this.#past, this.#future, 'before') }
   redo() { return this.#replay(this.#future, this.#past, 'after') }
 }

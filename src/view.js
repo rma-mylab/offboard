@@ -89,7 +89,7 @@ function paint(ctx, items, view, width, height, {
   ctx.textAlign = 'center'
   ctx.font = '600 21px system-ui'
   ctx.lineWidth = margin
-  for (const { id, type, x, y, w, h, text } of items) {
+  for (const { id, type, x, y, w, h, text, ink } of items) {
     if (x + w < left - margin || x > right + margin ||
         y + h < top - margin || y > bottom + margin) continue
     const area = type === 'area'
@@ -104,7 +104,7 @@ function paint(ctx, items, view, width, height, {
       ctx.strokeRect(x, y, w, h)
     }
     if (!simplify) {
-      ctx.fillStyle = '#1e40af'
+      ctx.fillStyle = ink || '#1e40af'
       ctx.fillText(text || '最初のメモ', x + w / 2, y + (area ? 26 : h / 2), w - 32)
     }
   }

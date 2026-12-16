@@ -8,33 +8,111 @@
 <style>@@css@@</style>
 </head>
 <body>
+<!-- 共通アイコンの出典は組織・業務遷移図メーカー v2.1.1（Copyright (c) 2026 R.Matsu, MIT）。 -->
 <header>
-  @@logo@@
-  <strong>Offboard</strong>
-  <span>無題のボード</span>
-  <button id="about" type="button">ライセンス</button>
-  <div class="editor">
-    <input aria-label="カードの文字" placeholder="文字を入力" maxlength="40" autocomplete="off" spellcheck="false">
-    <button id="draw" type="button">反映</button>
+  <div class="brand">
+    @@logo@@
+    <strong>Offboard</strong>
+    <span class="name">無題のボード</span>
   </div>
-  <label>背景 <input type="color" id="background" value="#ffffff"></label>
-  <select id="guide" aria-label="補助表示">
-    <option value="none">なし</option><option value="dots">ドット</option><option value="grid">グリッド</option>
-  </select>
+  <div class="modes" role="group" aria-label="表示モード">
+    <button id="editMode" title="編集" aria-label="編集" aria-pressed="true"><svg class="i" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg><span>編集</span></button>
+    <button id="focusMode" title="集中" aria-label="集中" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><span>集中</span></button>
+  </div>
+  <div class="actions">
+    <button id="undo" title="元に戻す" aria-label="元に戻す" class="icon"><svg class="i" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
+    <button id="redo" title="やり直す" aria-label="やり直す" class="icon"><svg class="i" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
+    <span class="divider"></span>
+    <button id="leftToggle" title="描画ツール" aria-label="描画ツール" class="icon" aria-expanded="true" aria-controls="tools"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+    <button id="rightToggle" title="編集パネル" aria-label="編集パネル" aria-expanded="true" aria-controls="properties"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg><span>編集パネル</span></button>
+    <button id="menu" title="表示設定" aria-label="表示設定" popovertarget="options"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>表示設定</span><svg class="i caret" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+    <span class="divider"></span>
+    <button id="file" title="ファイル" aria-label="ファイル" popovertarget="files"><svg class="i" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg><span>ファイル</span><svg class="i caret" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+    <button id="export" title="出力" aria-label="出力" popovertarget="outputs" class="primary"><svg class="i" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg><span>出力</span><svg class="i caret" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+  </div>
 </header>
+<div id="options" popover>
+  <button id="fullscreen" title="全画面" aria-label="全画面" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg><span>全画面</span></button>
+  <button id="theme" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></svg>ダークテーマ</button>
+</div>
+<div id="files" popover>
+  <button disabled>保存 <small>開発予定</small></button>
+  <hr>
+  <button id="about">ライセンス</button>
+  <small>Offboard · 開発版</small>
+</div>
+<div id="outputs" popover>
+  <button disabled>PNG画像 <small>開発予定</small></button>
+  <button disabled>印刷・PDF <small>開発予定</small></button>
+</div>
+<aside id="tools" aria-label="描画ツール">
+  <h2>描画ツール</h2>
+  <div id="palette" role="group" aria-label="ツール選択"></div>
+  <button id="pin" aria-pressed="false" title="現在のツールを固定">固定</button>
+</aside>
 <main>
   <canvas tabindex="0" aria-label="ボードの描画領域"></canvas>
+  <div id="floating" class="popup" role="toolbar" aria-label="選択操作" hidden>
+    <button data-action="selection">拡大</button>
+    <button data-action="edit">文字を編集</button>
+    <button data-action="clear">解除</button>
+  </div>
+  <div id="context" class="popup" role="group" aria-label="右クリックメニュー" hidden>
+    <button data-action="edit">文字を編集</button>
+    <button data-action="selection">選択範囲を表示</button>
+    <button data-action="all">全体を表示</button>
+    <button data-action="origin">原点に戻る</button>
+    <button data-action="clear">選択解除</button>
+  </div>
 </main>
+<aside id="properties" aria-label="編集パネル">
+  <div id="splitter" role="separator" aria-label="編集パネルの幅" aria-orientation="vertical" tabindex="0"
+    title="ドラッグまたは左右キーで幅を調整、ダブルクリックで標準幅に戻す"></div>
+  <div class="panelBody">
+    <button id="closePanel" title="編集パネルを閉じる" aria-label="編集パネルを閉じる" class="icon"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <h2>編集パネル</h2>
+    <section>
+      <h3>選択対象</h3>
+      <p id="summary">選択なし</p>
+      <label>文字色 <input id="ink" type="color" value="#1e40af"></label>
+    </section>
+    <section class="editor">
+      <h3>議題のカード</h3>
+      <input aria-label="カードの文字" placeholder="文字を入力" maxlength="40" autocomplete="off" spellcheck="false">
+      <button id="draw" class="primary">反映</button>
+    </section>
+    <section>
+      <h3>キャンバス</h3>
+      <label>背景色 <input type="color" id="background" value="#ffffff"></label>
+      <label>補助表示
+        <select id="guide" aria-label="補助表示">
+          <option value="none">なし</option><option value="dots">ドット</option><option value="grid">グリッド</option>
+        </select>
+      </label>
+    </section>
+  </div>
+</aside>
 <nav aria-label="表示操作">
   <select id="area" aria-label="エリア移動"><option value="">エリア移動</option></select>
-  <button id="back">戻る</button><button id="next">進む</button>
-  <button id="all">全体</button><button id="selection">選択範囲</button>
-  <button id="origin">原点</button><button id="reset">100%</button>
-  <output id="ratio" aria-label="表示倍率"></output>
+  <button id="back" title="前の表示に戻る" aria-label="前の表示に戻る" class="icon"><svg class="i" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
+  <button id="next" title="次の表示に進む" aria-label="次の表示に進む" class="icon"><svg class="i" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+  <span class="divider"></span>
+  <span id="activeTool"></span>
+  <span id="status" role="status">起動中</span>
+  <span class="saving">開発版・保存機能なし</span>
+  <div class="zoom" role="group" aria-label="ズーム">
+    <button id="origin" title="原点" aria-label="原点" class="icon"><svg class="i" viewBox="0 0 24 24"><path d="M12 2v5m0 10v5M2 12h5m10 0h5M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0"/></svg></button>
+    <button id="selection" title="選択範囲" aria-label="選択範囲" class="icon"><svg class="i" viewBox="0 0 24 24"><path d="M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5M8 8h8v8H8z"/></svg></button>
+    <span class="divider"></span>
+    <button id="minus" title="縮小" aria-label="縮小" class="icon"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <button id="reset" title="100% に戻す" aria-label="100% に戻す"><output id="ratio" aria-label="表示倍率"></output></button>
+    <button id="plus" title="拡大" aria-label="拡大" class="icon"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button id="all" title="全体表示" aria-label="全体表示" class="icon"><svg class="i" viewBox="0 0 24 24"><path d="M3 9V5a2 2 0 0 1 2-2h4M15 3h4a2 2 0 0 1 2 2v4M21 15v4a2 2 0 0 1-2 2h-4M9 21H5a2 2 0 0 1-2-2v-4"/></svg></button>
+  </div>
 </nav>
-<footer><span id="status" role="status">起動中</span><span>開発版・保存機能なし</span></footer>
 <dialog aria-labelledby="heading">
   <h2 id="heading">ライセンス</h2>
+  <p>画面部品・SVGアイコンの一部は組織・業務遷移図メーカー v2.1.1 より改変利用。<br>Copyright (c) 2026 R.Matsu（以下と同じ MIT License）</p>
   <pre>@@license@@</pre>
   <button id="close" type="button">閉じる</button>
 </dialog>
