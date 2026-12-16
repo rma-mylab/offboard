@@ -13,14 +13,25 @@
   <strong>Offboard</strong>
   <span>無題のボード</span>
   <button id="about" type="button">ライセンス</button>
-</header>
-<main>
-  <canvas aria-label="ボードの描画領域"></canvas>
   <div class="editor">
     <input aria-label="カードの文字" placeholder="文字を入力" maxlength="40" autocomplete="off" spellcheck="false">
     <button id="draw" type="button">反映</button>
   </div>
+  <label>背景 <input type="color" id="background" value="#ffffff"></label>
+  <select id="guide" aria-label="補助表示">
+    <option value="none">なし</option><option value="dots">ドット</option><option value="grid">グリッド</option>
+  </select>
+</header>
+<main>
+  <canvas tabindex="0" aria-label="ボードの描画領域"></canvas>
 </main>
+<nav aria-label="表示操作">
+  <select id="area" aria-label="エリア移動"><option value="">エリア移動</option></select>
+  <button id="back">戻る</button><button id="next">進む</button>
+  <button id="all">全体</button><button id="selection">選択範囲</button>
+  <button id="origin">原点</button><button id="reset">100%</button>
+  <output id="ratio" aria-label="表示倍率"></output>
+</nav>
 <footer><span id="status" role="status">起動中</span><span>開発版・保存機能なし</span></footer>
 <dialog aria-labelledby="heading">
   <h2 id="heading">ライセンス</h2>
