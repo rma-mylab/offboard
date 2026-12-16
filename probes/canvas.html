@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:">
+<title>Offboard • Canvas 機能試作</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#172554;font:14px system-ui;background:#f1f5f9}
+header,footer{display:flex;align-items:center;gap:8px;padding:12px 18px;background:white;flex-wrap:wrap}
+strong{font-size:19px;margin-right:12px;color:#2563eb}
+button,label,input{font:inherit;border:1px solid #cbd5e1;border-radius:7px;padding:7px 10px;background:white;color:inherit}
+button,label{cursor:pointer}button:hover,label:hover{background:#eff6ff}#save{background:#2563eb;color:white}
+canvas{width:100%;display:block;cursor:grab;touch-action:none}input{width:220px}
+small{color:#475569}#msg{margin-left:auto}
+</style>
+<header><strong>Offboard</strong><small>機能試作</small>
+<button id="move">親エリア移動</button><button id="rotate">グループ回転</button>
+<button id="copy">グループ複製</button><button id="flip">画像反転</button>
+<label>画像差替<input type="file" hidden id="photo" accept="image/png,image/jpeg,image/webp"></label>
+<button id="undo">戻す</button><button id="redo">やり直す</button>
+<button id="save">保存</button><label>開く<input hidden type="file" id="open" accept=".ofbd"></label></header>
+<canvas width="1280" height="720"></canvas>
+<footer><input id="title" aria-label="先頭カードの文字" maxlength="40">
+<button id="bold">選択範囲を太字</button><button id="apply">文字を反映</button>
+<small>先頭のエリアが操作対象。ドラッグで移動・ホイールで拡大縮小。試作専用ファイルのみ使用。</small>
+<span id="msg" role="status"></span></footer>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+const canvas=document.querySelector('canvas'), c=canvas.getContext('2d')
+const n=Number(new URLSearchParams(location.search).get('n')||10)
+const assert=ok=>{if(!ok)throw Error('試作形式または上限を確認してください')}
+assert([10,500,2000,10000].includes(n))
+const id=()=>crypto.randomUUID()
+let nodes=new Map(), historyBack=[], future=[], cam={x:0,y:0,z:1}, composing=false
+const first=kind=>Array.from(nodes.values()).find(o=>o.kind===kind)
+const png=el=>new Promise((resolve,reject)=>el.toBlob(b=>b?resolve(b):reject(Error('PNG生成失敗'))))
+async function imageAsset(blob){
+  assert(blob.size<=20000000 && ['image/png','image/jpeg','image/webp'].includes(blob.type))
+  const bitmap=await createImageBitmap(blob)
+  if(bitmap.width*bitmap.height>16000000){bitmap.close();throw Error('画像が大きすぎます')}
+  return {bitmap,blob}
+}
+function makeBoard(asset){
+  const cols=Math.ceil(Math.sqrt(n/10))
+  function add(kind,x,y,fields={}){
+    const o={kind,id:id(),x,y,r:0,...fields}
+    nodes.set(o.id,o)
+    return o.id
+  }
+  for(let i=0;i<n/10;i++){
+    const x=i%cols*600+20,y=Math.floor(i/cols)*340+20
+    const area=add('area',x,y,{w:570,h:315})
+    const child=add('area',x+15,y+40,{w:535,h:260,parent:area})
+    const group=add('group',x+270,y+130,{parent:child})
+    const sub=add('group',x+270,y+130,{parent:group})
+    const a=add('card',x+145,y+130,{parent:sub,text:'会議 12月16日',bold:[3,9]})
+    const b=add('card',x+395,y+130,{parent:sub,text:'検討事項',bold:[0,0]})
+    add('line',0,0,{parent:group,a,b})
+    add('image',x+140,y+235,{parent:child,asset,flip:false})
+    for(const dx of [290,440])add('dot',x+dx,y+235,{parent:child})
+  }
+  cam.z=Math.min(1280/(cols*600),720/(Math.ceil(n/10/cols)*340))
+}
+function endpoint(o,side){
+  return [o.x+90*side*Math.cos(o.r),o.y+90*side*Math.sin(o.r)]
+}
+function render(simplify=false){
+  c.resetTransform()
+  c.fillStyle='#f8fafc'
+  c.fillRect(0,0,1280,720)
+  c.setTransform(cam.z,0,0,cam.z,cam.x,cam.y)
+  for(const o of nodes.values()){
+    if(o.kind==='group')continue
+    if(o.kind==='line'){
+      c.beginPath()
+      c.moveTo(...endpoint(nodes.get(o.a),1))
+      c.lineTo(...endpoint(nodes.get(o.b),-1))
+      c.strokeStyle='#2563eb';c.lineWidth=3;c.stroke()
+      continue
+    }
+    c.save()
+    c.translate(o.x,o.y)
+    c.rotate(o.r)
+    if(o.kind==='area'){
+      c.fillStyle=o.parent?'#fff':'#e2e8f0'
+      c.fillRect(0,0,o.w,o.h)
+      c.fillStyle='#475569';c.font='15px system-ui'
+      if(!simplify||cam.z>=.12)c.fillText(o.parent?'議題':'定例会議',14,24)
+    }else if(o.kind==='card'){
+      c.fillStyle='#dbeafe';c.fillRect(-90,-32,180,64)
+      if(simplify&&cam.z<.12){c.restore();continue}
+      const [a,b]=o.bold
+      let left=-78
+      c.save();c.beginPath();c.rect(-85,-30,170,60);c.clip()
+      c.fillStyle='#172554'
+      ;[o.text.slice(0,a),o.text.slice(a,b),o.text.slice(b)].forEach((s,i)=>{
+        if(!s)return
+        c.font=(i===1?'bold ':'')+'18px system-ui'
+        c.fillText(s,left,6);left+=c.measureText(s).width
+      })
+      c.restore()
+    }else if(o.kind==='image'){
+      const im=o.asset.bitmap,k=Math.min(150/im.width,85/im.height)
+      if(o.flip)c.scale(-1,1)
+      c.drawImage(im,-im.width*k/2,-im.height*k/2,im.width*k,im.height*k)
+    }else{
+      c.fillStyle='#99f6e4';c.beginPath();c.arc(0,0,30,0,Math.PI*2);c.fill()
+    }
+    c.restore()
+  }
+}
+function refresh(){
+  $('title').value=first('card').text
+  $('msg').textContent=nodes.size+' 件 ／ 履歴 '+historyBack.length
+  render()
+}
+function applyChanges(pairs,forward){
+  for(const [old,next] of pairs){
+    const o=forward?next:old
+    if(o)nodes.set(o.id,o)
+    else nodes.delete(next.id)
+  }
+  refresh()
+}
+function edit(items){
+  assert(nodes.size+items.filter(o=>!nodes.has(o.id)).length<=15000)
+  const pairs=items.map(o=>[nodes.get(o.id),o])
+  historyBack.push(pairs)
+  if(historyBack.length>100)historyBack.shift()
+  future=[]
+  applyChanges(pairs,true)
+}
+function traverse(from,to,forward){
+  if(from.length){const pairs=from.pop();to.push(pairs);applyChanges(pairs,forward)}
+}
+$('undo').onclick=()=>traverse(historyBack,future,false)
+$('redo').onclick=()=>traverse(future,historyBack,true)
+function tree(root){
+  return [...nodes.values()].filter(o=>{
+    while(o && o!==root)o=nodes.get(o.parent)
+    return !!o
+  })
+}
+$('move').onclick=()=>edit(tree(first('area')).map(o=>({...o,x:o.x+12,y:o.y+6})))
+$('rotate').onclick=()=>{
+  const g=first('group'),t=Math.PI/12
+  edit(tree(g).map(o=>{
+    const x=o.x-g.x,y=o.y-g.y
+    return {...o,r:o.r+t,x:g.x+x*Math.cos(t)-y*Math.sin(t),y:g.y+x*Math.sin(t)+y*Math.cos(t)}
+  }))
+}
+$('copy').onclick=()=>{
+  const all=tree(first('group')),ids=new Map(all.map(o=>[o.id,id()]))
+  edit(all.map(o=>{
+    const copy={...o,id:ids.get(o.id),x:o.x+25,y:o.y+65}
+    for(const key of ['parent','a','b'])if(ids.has(o[key]))copy[key]=ids.get(o[key])
+    return copy
+  }))
+}
+$('flip').onclick=()=>{const o=first('image');edit([{...o,flip:!o.flip}])}
+const input=$('title')
+input.addEventListener('compositionstart',()=>composing=true)
+input.addEventListener('compositionend',()=>composing=false)
+input.onkeydown=e=>{if(!composing&&!e.isComposing&&e.key==='Enter')$('apply').click()}
+function changeTitle(bold){
+  if(!composing)edit([{...first('card'),text:input.value,bold}])
+}
+$('bold').onclick=()=>changeTitle([input.selectionStart,input.selectionEnd])
+$('apply').onclick=()=>changeTitle([0,0])
+canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId)
+canvas.onpointermove=e=>{
+  if(!canvas.hasPointerCapture(e.pointerId))return
+  cam.x+=e.movementX*1280/canvas.clientWidth;cam.y+=e.movementY*720/canvas.clientHeight;render()
+}
+canvas.onwheel=e=>{
+  e.preventDefault()
+  const x=e.offsetX*1280/canvas.clientWidth,y=e.offsetY*720/canvas.clientHeight
+  const z=Math.max(.05,Math.min(32,cam.z*Math.exp(-e.deltaY*.001)))
+  cam={x:x-(x-cam.x)*z/cam.z,y:y-(y-cam.y)*z/cam.z,z};render()
+}
+// Prototype ZIP profile: four ordered STORE entries, no extensions.
+const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true})
+const names=['manifest.json','board.json','assets/image.png','preview.png']
+const crcTable=Uint32Array.from({length:256},(_,v)=>{
+  for(let i=0;i<8;i++)v=(v>>>1)^((v&1)?0xedb88320:0)
+  return v
+})
+function crc(bytes){
+  let v=-1
+  for(const b of bytes)v=(v>>>8)^crcTable[(v^b)&255]
+  return (v^-1)>>>0
+}
+function archive(parts,files=names){
+  const out=new Uint8Array(22+parts.reduce((s,p,i)=>s+76+2*files[i].length+p.length,0))
+  const view=new DataView(out.buffer)
+  let pos=0
+  function u16(v){view.setUint16(pos,v,true);pos+=2}
+  function u32(v){view.setUint32(pos,v,true);pos+=4}
+  function put(bytes){out.set(bytes,pos);pos+=bytes.length}
+  const offsets=[],checks=parts.map(crc)
+  function entry(i,central){
+    const bytes=parts[i],name=enc.encode(files[i])
+    if(central){u32(0x02014b50);u16(20)}
+    else{offsets.push(pos);u32(0x04034b50)}
+    u16(20);u16(0);u16(0);u16(0);u16(33);u32(checks[i])
+    u32(bytes.length);u32(bytes.length);u16(name.length);u16(0)
+    if(central){u16(0);u16(0);u16(0);u32(0);u32(offsets[i])}
+    put(name)
+    if(!central)put(bytes)
+  }
+  parts.forEach((_,i)=>entry(i,false))
+  const start=pos
+  parts.forEach((_,i)=>entry(i,true))
+  const size=pos-start
+  u32(0x06054b50);u16(0);u16(0);u16(parts.length);u16(parts.length);u32(size);u32(start);u16(0)
+  return out
+}
+function unpack(bytes,files=names,limits=[1024,10000000,70000000,10000000]){
+  assert(bytes.length<=100000000)
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.length)
+  let pos=0
+  const parts=files.map((name,i)=>{
+    const len=view.getUint32(pos+18,true)
+    pos+=30+name.length
+    assert(len<=limits[i] && pos+len<=bytes.length)
+    pos+=len
+    return bytes.subarray(pos-len,pos)
+  })
+  const canonical=archive(parts,files)
+  assert(bytes.length===canonical.length && canonical.every((b,i)=>b===bytes[i]))
+  return parts
+}
+const bytesOf=async blob=>new Uint8Array(await blob.arrayBuffer())
+async function pack(){
+  const image=first('image').asset.bitmap
+  const surface=document.createElement('canvas')
+  surface.width=image.width;surface.height=image.height
+  surface.getContext('2d').drawImage(image,0,0)
+  const board=[...nodes.values()].map(({asset,...o})=>asset?{...o,src:names[2]}:o)
+  const preview=png(canvas)
+  const parts=[enc.encode(JSON.stringify({version:'probe-1',count:board.length})),
+    enc.encode(JSON.stringify(board)),await bytesOf(await png(surface)),await bytesOf(await preview)]
+  return archive(parts)
+}
+function validate(board){
+  assert(Array.isArray(board)&&board.length<=15000)
+  const map=new Map()
+  for(const o of board){
+    assert(typeof o.id==='string'&&/^[0-9a-f-]{36}$/.test(o.id)&&!map.has(o.id))
+    assert(['area','group','card','line','image','dot'].includes(o.kind))
+    assert([o.x,o.y,o.r].every(v=>Number.isFinite(v)&&Math.abs(v)<1e7))
+    if(o.kind==='area')assert([o.w,o.h].every(v=>Number.isFinite(v)&&v>0&&v<1e5))
+    if(o.kind==='image')assert(o.src===names[2]&&typeof o.flip==='boolean')
+    if(o.kind==='card'){
+      assert(typeof o.text==='string'&&o.text.length<=40&&Array.isArray(o.bold)&&o.bold.length===2)
+      const [a,b]=o.bold
+      assert(Number.isInteger(a)&&Number.isInteger(b)&&0<=a&&a<=b&&b<=o.text.length)
+    }
+    map.set(o.id,o)
+  }
+  for(const o of board){
+    let p=o,depth=0
+    while(p.parent!==undefined){
+      const parent=map.get(p.parent)
+      assert(++depth<=5 && (parent?.kind==='area'||(p.kind!=='area'&&parent?.kind==='group')))
+      p=parent
+    }
+    assert(p.kind==='area')
+    if(o.kind==='line')assert([o.a,o.b].every(k=>map.get(k)?.kind==='card'))
+  }
+  for(const kind of ['area','group','card','line','image'])assert(board.some(o=>o.kind===kind))
+  return map
+}
+async function restore(bytes){
+  const [meta,data,picture]=unpack(bytes)
+  const m=JSON.parse(dec.decode(meta)),board=JSON.parse(dec.decode(data))
+  assert(m.version==='probe-1'&&board.length===m.count)
+  const next=validate(board)
+  const header=new DataView(picture.buffer,picture.byteOffset,picture.length)
+  assert(header.getUint32(0)===0x89504e47&&header.getUint32(4)===0x0d0a1a0a&&
+    header.getUint32(12)===0x49484452&&header.getUint32(16)*header.getUint32(20)<=16000000)
+  const bitmap=await createImageBitmap(new Blob([picture],{type:'image/png'}))
+  assert(bitmap.width*bitmap.height<=16000000)
+  const asset={bitmap}
+  for(const o of next.values())if(o.kind==='image')o.asset=asset
+  nodes=next;historyBack=[];future=[];refresh()
+}
+function guard(fn){
+  return async e=>{
+    try{await fn(e)}catch(err){$('msg').textContent='失敗 '+err.message}
+    finally{if(e.target.type==='file')e.target.value=''}
+  }
+}
+$('photo').onchange=guard(async e=>{
+  const file=e.target.files[0]
+  const asset=await imageAsset(file)
+  edit([...nodes.values()].filter(o=>o.kind==='image').map(o=>({...o,asset})))
+})
+$('open').onchange=guard(async e=>{
+  const file=e.target.files[0]
+  assert(file.size<=100000000)
+  await restore(await bytesOf(file))
+})
+$('save').onclick=guard(async()=>{
+  const link=document.createElement('a')
+  link.href=URL.createObjectURL(new Blob([await pack()]))
+  link.download='canvas-probe.ofbd';link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+})
+window.ready=(async()=>{
+  const tile=document.createElement('canvas')
+  tile.width=320;tile.height=180
+  const g=tile.getContext('2d')
+  g.fillStyle='#1e40af';g.fillRect(0,0,320,180)
+  g.fillStyle='#5eead4';g.beginPath();g.arc(80,75,44,0,Math.PI*2);g.fill()
+  makeBoard(await imageAsset(await png(tile)))
+  refresh()
+})()
+</script>
+</html>

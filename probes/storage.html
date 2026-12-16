@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Offboard 保存試験</title>
+<style>
+body{max-width:42rem;margin:8vh auto;padding:1rem;font:16px/1.8 system-ui;color:#172554}
+button,a{display:inline-block;background:#2563eb;color:white;border:0;border-radius:6px;padding:.5rem 1rem;font:inherit;text-decoration:none}
+pre{background:#eff6ff;padding:1rem;white-space:pre-wrap}
+</style>
+<h1>Offboard 保存試験</h1>
+<p>同じ場所から再起動し、前回の試験IDが表示されるか確認してください。試験用の新規ファイルだけを使用してください。</p>
+<pre id="result"></pre>
+<button id="save">試験ファイルを保存</button>
+<a id="download" download="probe.txt">ダウンロード</a>
+<p id="status" role="status"></p>
+<script>
+const result = document.querySelector('#result')
+const save = document.querySelector('#save')
+const id = crypto.randomUUID()
+const supported = typeof showSaveFilePicker === 'function'
+result.textContent = 'picker=' + supported + '\ncurrent=' + id
+const data = new Blob(['Offboard ' + id], {type:'text/plain'})
+document.querySelector('#download').href = URL.createObjectURL(data)
+let handle
+save.disabled = !supported
+save.onclick = async () => {
+  const status = document.querySelector('#status')
+  try {
+    handle ??= await showSaveFilePicker({suggestedName:'probe.txt'})
+    const stream = await handle.createWritable()
+    await stream.write(data)
+    await stream.close()
+    status.textContent = '書き込み完了'
+    save.textContent = '同じファイルに上書き'
+  } catch (e) {
+    status.textContent = '未保存 ' + e.name
+  }
+}
+function failed(e) {
+  result.textContent += '\nIndexedDB error=' + (e.target?.error?.name ?? e.name)
+}
+try {
+  const request = indexedDB.open('offboard-issue3-probe', 1)
+  request.onerror = failed
+  request.onupgradeneeded = () => request.result.createObjectStore('probe')
+  request.onsuccess = () => {
+    const db = request.result
+    const tx = db.transaction('probe', 'readwrite')
+    const store = tx.objectStore('probe')
+    const previous = store.get('last')
+    store.put(id, 'last')
+    tx.onabort = failed
+    tx.oncomplete = () => {
+      result.textContent += '\nprevious=' + (previous.result ?? 'none')
+      db.close()
+    }
+  }
+} catch (e) { failed(e) }
+</script>
+</html>

@@ -1,0 +1,6 @@
+{"channel":"chrome","recovered":true,"imeSimulation":true}
+{"channel":"chrome","large":{"bytes":99413993,"save":605,"load":1981.5}}
+{"channel":"chrome","fps":[25.947067981719396,59.88023952309529,54.774511596322654,27.05383713619128]}
+{"channel":"msedge","recovered":true,"imeSimulation":true}
+{"channel":"msedge","large":{"bytes":99413993,"save":554.6999999880791,"load":1748.9000000059605}}
+{"channel":"msedge","fps":[27.019724399101236,70.38948850403463,65.3737197629564,27.000270002844868]}
