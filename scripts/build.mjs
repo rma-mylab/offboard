@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto'
 import { readFile, mkdir, writeFile } from 'node:fs/promises'
 
 const root = new URL('../', import.meta.url)
-const inputs = ['src/index.html', 'src/style.css', 'src/board.js', 'src/app.js', 'src/logo.svg', 'LICENSE']
-const [template, css, model, app, logo, license] = await Promise.all(inputs.map(async path =>
+const inputs = ['src/index.html', 'src/style.css', 'src/board.js', 'src/view.js', 'src/app.js', 'src/logo.svg', 'LICENSE']
+const [template, css, model, view, app, logo, license] = await Promise.all(inputs.map(async path =>
   (await readFile(new URL(path, root), 'utf8')).replace(/\r\n?/g, '\n')
 ))
-const js = model + '\n;\n' + app
+const js = model + '\n;\n' + view + '\n;\n' + app
 const hash = text => createHash('sha256').update(text).digest('base64')
 if (/<\/script/i.test(js) || /<\/style/i.test(css)) throw Error('Unsafe inline closing tag')
 const fields = {
