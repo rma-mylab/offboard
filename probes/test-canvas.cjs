@@ -58,6 +58,12 @@ async function verify(){
   assert(!historyBack.length&&card.id===old.id&&card.text===text&&card.bold.join()==='3,9'&&
     first('image').flip&&nodes.get(line.id).a===copies[2].id&&endpoint(card,1)[1]===a[1])
   const current=nodes
+  const loading=restore(bytes)
+  click('move')
+  const moved=first('card')
+  const rejected=await loading.then(()=>false,()=>true)
+  assert(rejected&&nodes===current&&first('card')===moved)
+  click('undo')
   const broken=bytes.slice();broken[50]^=1
   const parts=unpack(bytes),data=JSON.parse(dec.decode(parts[1]))
   data[0].parent=data[1].id
