@@ -24,10 +24,11 @@ for (const area of items.filter(item => item.type === 'area'))
 let width, height, frame, drag, wheelStart, timer
 function render() {
   frame = null
-  paint(ctx, preview(), camera.view, width, height, {
+  paint(ctx, scene(), camera.view, width, height, {
     background: byId('background').value, guide: byId('guide').value,
     selected, hover, moving: !!(drag || wheelStart)
   })
+  overlay()
   if (hover) {
     ctx.save()
     ctx.beginPath()
@@ -41,7 +42,7 @@ function render() {
   byId('back').disabled = !(camera.past.length || wheelStart)
   byId('next').disabled = !camera.future.length || !!wheelStart
   byId('selection').disabled = !selected.size
-  if (gesture || drag || wheelStart) floating.hidden = true
+  if (motion || gesture || drag || wheelStart) floating.hidden = true
   else updatePanels()
 }
 
@@ -81,8 +82,8 @@ function navigate(target) {
 }
 
 byId('background').oninput = byId('guide').onchange = refresh
-byId('all').onclick = () => navigate(fit(items, width, height))
-byId('selection').onclick = () => navigate(fit(items.filter(i => selected.has(i.id)), width, height))
+byId('all').onclick = () => navigate(fit(items.map(box), width, height))
+byId('selection').onclick = () => navigate(fit(items.filter(i => selected.has(i.id)).map(box), width, height))
 byId('origin').onclick = () => navigate({ ...camera.view, x: 0, y: 0 })
 byId('reset').onclick = () => navigate({ ...camera.view, zoom: 1 })
 areaList.onchange = () => {
@@ -101,7 +102,7 @@ for (const id of ['back', 'next']) {
 canvas.addEventListener('wheel', event => {
   event.preventDefault()
   closeContext()
-  if (gesture || drag || !event.deltaY) return
+  if (motion || gesture || drag || !event.deltaY) return
   const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1
   const target = zoomAt(camera.view, event.offsetX - width / 2, event.offsetY - height / 2,
     Math.exp(-event.deltaY * unit * .002))
@@ -130,12 +131,13 @@ window.addEventListener('keyup', e => {
 window.addEventListener('blur', () => {
   canvas.classList.remove('pan')
   finishDrawing(true)
+  stopMotion(true)
   endDrag(true)
   finishWheel()
 })
 
 canvas.onpointerdown = e => {
-  if (gesture || drag || e.button > 1) return
+  if (motion || gesture || drag || e.button > 1) return
   e.preventDefault()
   canvas.focus({ preventScroll: true })
   finishWheel()
@@ -147,16 +149,16 @@ canvas.onpointerdown = e => {
   }
   if (kinds[tool] || tool === 'E') return beginDrawing(e)
   const hit = hitAt(e)
-  if (tool === 'T' && hit?.id === card.id) return editCard()
+  if (tool === 'T' && hit?.type === 'card') return editCard(hit)
   if (tool !== 'V') {
     announce('このツールの作成・消去機能は開発予定です')
     return
   }
-  if (!e.shiftKey) selected.clear()
-  if (hit && !selected.delete(hit.id)) selected.add(hit.id)
+  startMotion(e,hit)
   refresh()
 }
 canvas.onpointermove = e => {
+  if(motion?.id===e.pointerId) return moveMotion(e)
   if (!drag && (gesture || tool === 'E')) return moveDrawing(e)
   if (drag?.id !== e.pointerId) return
   const center = worldAt(drag.start, drag.x - e.clientX, drag.y - e.clientY)
@@ -165,6 +167,7 @@ canvas.onpointermove = e => {
 }
 canvas.onpointerleave = () => { hover = null; refresh() }
 canvas.onpointerup = e => {
+  if(motion?.id===e.pointerId) { moveMotion(e); stopMotion(false) }
   if (gesture?.id === e.pointerId) {
     moveDrawing(e)
     finishDrawing(false)
@@ -172,13 +175,16 @@ canvas.onpointerup = e => {
   if (drag?.id === e.pointerId) endDrag(false)
 }
 canvas.onpointercancel = canvas.onlostpointercapture = e => {
+  if(motion?.id===e.pointerId) stopMotion(true)
   if (gesture?.id === e.pointerId) finishDrawing(true)
   if (drag?.id === e.pointerId) endDrag(true)
 }
 
 function commit() {
-  if (input.value !== board.get(card.id).text) {
-    board.edit({ update: [{ ...board.get(card.id), text: input.value }] })
+  const memo=board.get(input.dataset.id)
+  if(!memo||memo.lock==='full'||motion||gesture) return
+  if (input.value !== board.get(input.dataset.id).text) {
+    board.edit({ update: [{ ...board.get(input.dataset.id), text: input.value }] })
   }
   syncBoard()
   if (tool === 'T') completeTool()
@@ -195,7 +201,7 @@ input.addEventListener('keydown', event => {
   if (event.isComposing || composing || event.keyCode === 229) return
   if (event.key === 'Enter') commit()
   if (event.key === 'Escape') {
-    input.value = board.get(card.id).text
+    input.value = board.get(input.dataset.id).text
     cancelTool()
     canvas.focus()
     body.classList.remove('peek')

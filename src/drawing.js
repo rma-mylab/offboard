@@ -14,6 +14,11 @@ function bounds(points) {
   return {x,y,w:r-x,h:b-y}
 }
 
+const vertices = {
+  triangle:[[.5,0],[1,1],[0,1]],
+  diamond:[[.5,0],[1,.5],[.5,1],[0,.5]],
+  bubble:[[0,0],[1,0],[1,.78],[.45,.78],[.18,1],[.25,.78],[0,.78]]
+}
 function outline({kind:k,x,y,w,h,points,format:f}) {
   const path=new Path2D()
   if(linear(k)) {
@@ -23,11 +28,6 @@ function outline({kind:k,x,y,w,h,points,format:f}) {
   } else if(k==='O') path.ellipse(x+w/2,y+h/2,w/2,h/2,0,0,2*Math.PI)
   else if(k==='R'||k==='round') path.roundRect(x,y,w,h,f.radius)
   else {
-    const vertices = {
-      triangle:[[.5,0],[1,1],[0,1]],
-      diamond:[[.5,0],[1,.5],[.5,1],[0,.5]],
-      bubble:[[0,0],[1,0],[1,.78],[.45,.78],[.18,1],[.25,.78],[0,.78]]
-    }
     for(const [u,v] of vertices[k]) path.lineTo(x+w*u,y+h*v)
     path.closePath()
   }
@@ -38,6 +38,7 @@ function drawShape(c,i,zoom,chosen,hot) {
   const {kind:k,format:f,points,x,y,w,h}=i
   const path=outline(i)
   c.save()
+  rotateCanvas(c,i)
   c.globalAlpha=1-f.fade/100
   c.lineCap=c.lineJoin='round'
   if(!linear(k)&&f.solid) {
@@ -128,10 +129,10 @@ const radiusWorld=()=>Number(byId('size').value)/2/camera.view.zoom
 function eraseAt(p) {
   const r=radiusWorld()
   for(const i of items) {
-    if(i.kind!=='P'||i.locked) continue
+    if(i.kind!=='P'||i.locked||i.lock) continue
     const range=r+i.format.weight/2
-    if(p.x<i.x-range||p.x>i.x+i.w+range||p.y<i.y-range||p.y>i.y+i.h+range) continue
-    const runs=gesture.changes.get(i)??[i.points]
+    if(!i.angle&&(p.x<i.x-range||p.x>i.x+i.w+range||p.y<i.y-range||p.y>i.y+i.h+range)) continue
+    const runs=gesture.changes.get(i)??[i.points.map(q=>turn(i,q))]
     const next=[]
     let touched=false
     for(const run of runs) {
@@ -148,7 +149,7 @@ function eraseAt(p) {
 function preview() {
   if(gesture?.draft) return [...items,gesture.draft]
   if(!gesture?.changes.size) return items
-  return items.flatMap(i=>gesture.changes.get(i)?.map(points=>({...i,points,...bounds(points)}))??[i])
+  return items.flatMap(i=>gesture.changes.get(i)?.map(points=>({...i,angle:0,points,...bounds(points)}))??[i])
 }
 function cursorPoint(e) {
   return worldAt(camera.view,e.offsetX-width/2,e.offsetY-height/2)
@@ -207,7 +208,7 @@ function finishDrawing(cancel) {
         continue
       }
       runs.forEach((points,index)=>{
-        const part={...i,points,...bounds(points),z:nextZ++}
+        const part={...i,angle:0,points,...bounds(points),z:nextZ++}
         if(index) add.push(board.create(i.type,part))
         else update.push(part)
       })
@@ -280,7 +281,7 @@ function setupDrawing() {
   }
   byId('pasteStyle').onclick=()=>applyFormat(copied)
   byId('lockPen').onchange=e=>{
-    board.edit({update:targets().filter(i=>i.kind==='P').map(i=>({...i,locked:e.target.checked}))})
+    board.edit({update:targets().filter(i=>i.kind==='P'&&i.lock!=='full').map(i=>({...i,locked:e.target.checked}))})
     items=board.snapshot()
     refresh()
   }
@@ -289,11 +290,11 @@ function targets() {
   return tool==='V'?items.filter(i=>i.kind&&selected.has(i.id)):[]
 }
 function applyFormat(change) {
-  const update=targets().map(i=>({...i,format:{...i.format,...change}}))
+  const update=targets().filter(i=>i.lock!=='full').map(i=>({...i,format:{...i.format,...change}}))
   if(update.length) {
     board.edit({update})
     items=board.snapshot()
-  } else Object.assign(preset,change)
+  } else if(!targets().length) Object.assign(preset,change)
   refresh()
 }
 function showDrawing() {
@@ -304,6 +305,7 @@ function showDrawing() {
   byId('copyStyle').disabled=!i
   byId('pasteStyle').disabled=!copied
   byId('lockPen').parentElement.hidden=i?.kind!=='P'
+  byId('lockPen').disabled=i?.lock==='full'
   byId('lockPen').checked=!!i?.locked
   for(const [key,value] of Object.entries(i?.format??preset)) {
     const field=byId(key)

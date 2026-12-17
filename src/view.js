@@ -92,13 +92,15 @@ function paint(ctx, items, view, width, height, {
   for (const item of items) {
     const { id, type, x, y, w, h, text, ink } = item
     if (item.kind) {
-      const hot = hover && item.kind === 'P' && !item.locked &&
-        cut(item.points, hover, radiusWorld() + item.format.weight / 2)
-      drawShape(ctx, item, zoom, !output && selected?.has(id), hot && hover)
+      const hot = hover && item.kind === 'P' && !item.locked && !item.lock &&
+        cut(item.points, turn(item,hover,-1), radiusWorld() + item.format.weight / 2)
+      drawShape(ctx, item, zoom, !output && selected?.has(id), hot && turn(item,hover,-1))
       continue
     }
-    if (x + w < left - margin || x > right + margin ||
-        y + h < top - margin || y > bottom + margin) continue
+    if (!item.angle && (x + w < left - margin || x > right + margin ||
+        y + h < top - margin || y > bottom + margin)) continue
+    ctx.save()
+    if(item.angle) rotateCanvas(ctx,item)
     const area = type === 'area'
     if (!area) {
       ctx.fillStyle = '#dbeafe'
@@ -112,8 +114,9 @@ function paint(ctx, items, view, width, height, {
     }
     if (!simplify) {
       ctx.fillStyle = ink || '#1e40af'
-      ctx.fillText(text || '最初のメモ', x + w / 2, y + (area ? 26 : h / 2), w - 32)
+      ctx.fillText(text || '最初のメモ', x + w / 2, y + (area ? 26 : h / 2), Math.max(1,w - 32))
     }
+    ctx.restore()
   }
   ctx.restore()
 }
