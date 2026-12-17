@@ -72,7 +72,7 @@ function drawGuides(ctx, guide, left, top, width, height, zoom) {
 }
 
 function paint(ctx, items, view, width, height, {
-  background = '#ffffff', guide = 'none', selected, moving = false, output = false
+  background = '#ffffff', guide = 'none', selected, hover, moving = false, output = false
 } = {}) {
   const { zoom } = view
   const { x: left, y: top } = worldAt(view, -width / 2, -height / 2)
@@ -89,7 +89,14 @@ function paint(ctx, items, view, width, height, {
   ctx.textAlign = 'center'
   ctx.font = '600 21px system-ui'
   ctx.lineWidth = margin
-  for (const { id, type, x, y, w, h, text, ink } of items) {
+  for (const item of items) {
+    const { id, type, x, y, w, h, text, ink } = item
+    if (item.kind) {
+      const hot = hover && item.kind === 'P' && !item.locked &&
+        cut(item.points, hover, radiusWorld() + item.format.weight / 2)
+      drawShape(ctx, item, zoom, !output && selected?.has(id), hot && hover)
+      continue
+    }
     if (x + w < left - margin || x > right + margin ||
         y + h < top - margin || y > bottom + margin) continue
     const area = type === 'area'
