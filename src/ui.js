@@ -197,7 +197,7 @@ function updatePanels() {
 }
 
 byId('ink').onchange = e => {
-  const update = objects().filter(i=>!i.kind&&i.lock!=='full').map(i => ({ ...i, ink: e.target.value }))
+  const update = items.filter(i=>selected.has(i.id)&&!i.kind&&i.lock!=='full').map(i => ({ ...i, ink: e.target.value }))
   if (board.edit({ update })) {
     items = board.snapshot()
     refresh()

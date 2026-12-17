@@ -623,6 +623,23 @@ async function editingTest(page) {
     await page.mouse.move(b.x+u,b.y+v,{steps:4})
     await page.mouse.up()
   }
+  const cx=b.width/2,cy=b.height/2
+  await draw(cx-220,cy+90,cx-219,cy+89)
+  assert.deepEqual(await page.evaluate(()=>[selected.size,selected.has(home.id)]),[1,true])
+  await page.locator('#selection:enabled').waitFor()
+  await page.fill('#ink','#123456')
+  assert.equal(await page.evaluate(()=>board.get(home.id).ink),'#123456')
+  await page.click('#undo')
+  assert.equal(await page.inputValue('#ink'),'#1e40af')
+  await page.click('#redo')
+  await page.click('#selection')
+  assert.ok(await page.evaluate(()=>camera.view.zoom===fit([home],width,height).zoom))
+  await page.click('#back')
+  await key('Delete')
+  assert.equal(await page.evaluate(()=>board.get(home.id).ink),'#123456')
+  await draw(cx-220,cy+90,cx+220,cy-90)
+  assert.deepEqual(await page.evaluate(()=>[selected.size,selected.has(card.id)]),[1,true])
+  await page.reload()
   // 回転前の矩形の四隅で代用すると、左端が約12pxずれる。
   await page.selectOption('#kind','O')
   await draw(60,70,180,110)

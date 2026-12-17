@@ -134,13 +134,15 @@ function handle(i) {
 function startMotion(e,hit) {
   const p=cursorPoint(e), list=objects()
   const spin=list.length===1&&!list[0].lock&&distance(handle(list[0]),p)*camera.view.zoom<9
-  if(hit?.type==='area') hit=null
+  // エリア上ではクリック確定まで選択を保留し、ドラッグは範囲選択にする。
+  const area=!spin&&hit?.type==='area'?hit:null
+  if(area) hit=null
   const toggle=e.shiftKey&&hit&&selected.has(hit.id)
   if(!spin) {
     if(!e.shiftKey&&(!hit||!selected.has(hit.id))) selected.clear()
     if(hit) selected.add(hit.id)
   }
-  motion={id:e.pointerId,p,hit,spin,toggle,shift:e.shiftKey,copy:e.ctrlKey,base:new Set(selected),list:objects().filter(i=>!i.lock)}
+  motion={id:e.pointerId,p,hit,area,spin,toggle,shift:e.shiftKey,copy:e.ctrlKey,base:new Set(selected),list:objects().filter(i=>!i.lock)}
   canvas.setPointerCapture(e.pointerId)
   refresh()
 }
@@ -174,7 +176,9 @@ function stopMotion(cancel) {
   if(!m) return
   motion=null
   canvas.releasePointerCapture(m.id)
-  if(!cancel&&!m.active&&m.toggle) selected.delete(m.hit.id)
+  if(!cancel&&!m.active&&m.area) {
+    if(!m.shift||!selected.delete(m.area.id)) selected.add(m.area.id)
+  } else if(!cancel&&!m.active&&m.toggle) selected.delete(m.hit.id)
   else if(!cancel&&!m.active&&m.hit&&!m.spin&&!m.shift) selectItems([m.hit])
   if(!cancel&&m.update?.length) {
     if(m.copy&&!m.spin) {
