@@ -191,13 +191,24 @@ function finishDrawing(cancel) {
     if(tool!=='P') selected.add(draft.id)
     completeTool()
   } else if(!cancel&&changes.size) {
-    let z=items.at(-1).z
+    // 背面から断片を元の位置に挿入し、重なる z だけを繰り上げる。
+    let nextZ=Number.MIN_SAFE_INTEGER
     const update=[],add=[],remove=[]
-    for(const [i,runs] of changes) {
-      if(!runs.length) remove.push(i.id)
+    for(const i of items) {
+      const runs=changes.get(i)
+      if(runs?.length===0) {
+        remove.push(i.id)
+        continue
+      }
+      nextZ=Math.max(nextZ,i.z)
+      if(!runs) {
+        if(nextZ!==i.z) update.push({...i,z:nextZ})
+        nextZ++
+        continue
+      }
       runs.forEach((points,index)=>{
-        const part={...i,points,...bounds(points)}
-        if(index) add.push(board.create(i.type,{...part,z:++z}))
+        const part={...i,points,...bounds(points),z:nextZ++}
+        if(index) add.push(board.create(i.type,part))
         else update.push(part)
       })
     }

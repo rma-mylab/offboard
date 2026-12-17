@@ -449,6 +449,23 @@ async function eraser(page, channel) {
   await page.selectOption('#erase','部分消去')
   await cross()
   await inspect('locked',full)
+
+  await page.click('#undo') // 消去ロックを解除
+  await page.keyboard.press('r')
+  await move(450,70)
+  await page.mouse.down()
+  await move(550,130)
+  await page.mouse.up()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('e')
+  const front = '219,234,254'
+  await inspect('overlap-before',[blue,blue,front])
+  await cross()
+  await inspect('overlap-partial',[blue,white,front])
+  await page.click('#undo')
+  await inspect('overlap-undo',[blue,blue,front])
+  await page.click('#redo')
+  await inspect('overlap-redo',[blue,white,front])
 }
 
 async function drawing(page) {
