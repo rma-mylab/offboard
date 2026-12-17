@@ -80,6 +80,32 @@ for (const channel of ['chrome', 'msedge']) {
       assert.equal(await page.locator('b').count(), 0)
       assert.deepEqual(await page.evaluate(() => window.violations), [])
       await page.reload()
+      await t.test('左の種類選択と固定・左右同期', async () => {
+        await page.click('#closePanel')
+        await page.click('[data-key=L]')
+        await page.click('#pin')
+        await page.focus('[data-key=L]')
+        await page.keyboard.press('Tab')
+        await page.keyboard.press('Tab')
+        await page.keyboard.press('Space')
+        assert.equal(await page.inputValue('#kind'),'poly')
+        const {x,y} = await canvas.boundingBox()
+        await page.mouse.move(x+100,y+100)
+        await page.mouse.down()
+        await page.mouse.move(x+300,y+200)
+        await page.mouse.up()
+        assert.equal(await page.evaluate(() => items.at(-1).kind),'poly')
+        assert.equal(await page.textContent('#activeTool'),'折れ線・固定')
+        if (process.env.OFFBOARD_SHOTS)
+          await page.screenshot({path:join(process.env.OFFBOARD_SHOTS,channel+'-poly.png')})
+        await page.keyboard.press('Escape')
+        await page.click('#rightToggle')
+        for (const kind of ['round','triangle','diamond','bubble','both','poly']) {
+          await page.selectOption('#kind',kind)
+          assert.equal(await page.locator('[data-family]:visible [aria-pressed=true]').getAttribute('value'),kind)
+        }
+      })
+      await page.reload()
       await t.test('消去モードと手書き線の両端・中央の画素', () => eraser(page, channel))
       await page.reload()
       await t.test('描画・消去・書式', () => drawing(page))
@@ -295,7 +321,7 @@ async function panels(page) {
 
 async function toolKeys(page) {
   const press = key => page.keyboard.press(key)
-  const active = () => page.locator('#palette [aria-pressed=true]').getAttribute('data-key')
+  const active = () => page.locator('#palette [data-key][aria-pressed=true]').getAttribute('data-key')
   const canvas = page.locator('canvas')
   const memo = page.getByLabel('カードの文字')
   for (const key of 'VHROLATSPEF') {
@@ -403,6 +429,7 @@ async function layout(page) {
 }
 
 async function eraser(page, channel) {
+  await page.click('#closePanel')
   const canvas = page.locator('canvas')
   const {x,y} = await canvas.boundingBox()
   const move = (u,v) => page.mouse.move(x+u,y+v)
@@ -424,7 +451,13 @@ async function eraser(page, channel) {
   await page.mouse.up()
   await page.keyboard.press('e')
   assert.match(await page.textContent('#activeTool'),/一筆消去/)
-  await page.selectOption('#erase','部分消去')
+  await page.keyboard.press('e')
+  await page.focus('[data-key=E]')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  assert.equal(await page.inputValue('#erase'),'部分消去')
+  await page.click('#rightToggle')
   await page.fill('#size','80')
   assert.match(await page.textContent('#activeTool'),/部分消去/)
   async function cross() {
@@ -433,21 +466,26 @@ async function eraser(page, channel) {
     await move(320,150)
     await page.mouse.up()
   }
+  await page.click('#closePanel')
   await inspect('before',full)
   await cross()
   await inspect('partial',[blue,white,blue])
   await page.click('#undo')
   await inspect('undo',full)
-  await page.selectOption('#erase','一筆消去')
+  await page.click('[data-family=E] [value=一筆消去]')
+  assert.equal(await page.inputValue('#erase'),'一筆消去')
   await cross()
   await inspect('whole',[white,white,white])
   await page.click('#undo')
   await page.click('[data-key=V]')
   await page.mouse.click(x+120,y+100)
+  await page.click('#rightToggle')
   await page.check('#lockPen')
   await page.click('[data-key=E]')
   await page.selectOption('#erase','部分消去')
+  await page.click('#closePanel')
   await cross()
+  assert.equal(await page.textContent('[data-family=E] [aria-pressed=true]'),'部分消去')
   await inspect('locked',full)
 
   await page.click('#undo') // 消去ロックを解除

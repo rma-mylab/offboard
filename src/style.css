@@ -68,6 +68,8 @@ nav select { padding: 0 6px }
 #tools { grid-area: tools; overflow: auto; width: 162px; padding: 16px 10px; border-width: 0 1px 0 0 }
 #palette { display: grid; gap: 3px }
 #palette button { justify-content: start; gap: 9px; padding: 0 9px; font-weight: 400 }
+#palette [data-family] { border-left: 2px solid var(--sel); margin-left: 14px; padding-left: 6px }
+#palette [data-family] button { width: 100%; font-size: 13px }
 #palette button[aria-pressed=true] { font-weight: 600 }
 kbd { font: 12px system-ui; color: var(--muted); margin-left: auto }
 #tools #pin { width: 100%; margin-top: 12px; border-color: var(--line) }
@@ -112,6 +114,8 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px }
   #tools { width: 54px; padding: 10px 6px }
   #tools h2, #palette span, #palette kbd, .saving { display: none }
   #palette button { justify-content: center }
+  #palette [data-family] { margin: 0; padding: 0; border: 0 }
+  #palette [data-family] button { padding: 4px; white-space: normal; font-size: 12px; height: auto }
   #pin { padding: 0; font-size: 12px }
   .zoom { margin-left: auto }
 }
