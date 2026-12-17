@@ -62,10 +62,35 @@ for (const [key, [name, path]] of tools) {
   button.append(icon, label, shortcut)
   button.onclick = () => chooseTool(key)
   palette.append(button)
+  if (!variants[key] && key !== 'E') continue
+  const field = byId(key === 'E' ? 'erase' : 'kind')
+  const group = document.createElement('div')
+  group.setAttribute('role', 'group')
+  group.setAttribute('aria-label', name + (key === 'E' ? 'のモード' : 'の種類'))
+  group.dataset.family = key
+  for (const value of variants[key] || Array.from(field.options, option => option.value)) {
+    const choice = document.createElement('button')
+    choice.value = value
+    choice.textContent = kinds[value] || value
+    choice.onclick = () => {
+      field.value = value
+      field.dispatchEvent(new Event('change'))
+      canvas.focus()
+    }
+    group.append(choice)
+  }
+  palette.append(group)
 }
 
 function updateTool() {
-  for (const button of palette.children)
+  for (const group of palette.querySelectorAll('[data-family]')) {
+    group.hidden = group.dataset.family !== tool
+    if (group.hidden) continue
+    const field = byId(tool === 'E' ? 'erase' : 'kind')
+    for (const choice of group.children)
+      choice.setAttribute('aria-pressed', String(choice.value === field.value))
+  }
+  for (const button of palette.querySelectorAll('[data-key]'))
     button.setAttribute('aria-pressed', String(button.dataset.key === tool))
   pin.disabled = tool === 'V'
   pin.setAttribute('aria-pressed', String(pinned))

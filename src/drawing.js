@@ -218,6 +218,12 @@ function finishDrawing(cancel) {
   refresh()
 }
 
+const variants = {
+  R: ['R', 'round', 'triangle', 'diamond', 'bubble'],
+  L: ['L', 'poly'],
+  A: ['A', 'both']
+}
+
 function setupDrawing() {
   byId('erase').onchange=updateTool
   const kind=byId('kind')
@@ -226,7 +232,7 @@ function setupDrawing() {
   for(const [key,name] of Object.entries(kinds)) kind.add(new Option(name,key))
   kind.onchange=()=>{
     const value=kind.value
-    chooseTool(value in {R:1,O:1,L:1,A:1,P:1}?value:value==='both'?'A':value==='poly'?'L':'R')
+    chooseTool(Object.keys(variants).find(key => variants[key].includes(value)) || value)
     kind.value=value
     if(value==='round') preset.radius=16
     updateTool()
