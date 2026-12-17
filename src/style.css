@@ -134,3 +134,7 @@ body.focus main { grid-area: 1 / 1 / -1 / -1 }
 body.focus > :is(header, aside, nav) { visibility: hidden; z-index: 2 }
 body.focus.peek > :is(header, aside, nav) { visibility: visible }
 body.focus #floating { display: none }
+#format input[type=number], #hex { width: 92px }
+#colors, #recent { display:flex; gap:4px; margin:8px 0; flex-wrap:wrap }
+#colors button, #recent button { width:24px; height:24px; padding:0; border:1px solid var(--line) }
+#format input, #size { accent-color:#2563eb }

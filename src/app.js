@@ -24,15 +24,24 @@ for (const area of items.filter(item => item.type === 'area'))
 let width, height, frame, drag, wheelStart, timer
 function render() {
   frame = null
-  paint(ctx, items, camera.view, width, height, {
+  paint(ctx, preview(), camera.view, width, height, {
     background: byId('background').value, guide: byId('guide').value,
-    selected, moving: !!(drag || wheelStart)
+    selected, hover, moving: !!(drag || wheelStart)
   })
+  if (hover) {
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(width/2+(hover.x-camera.view.x)*camera.view.zoom,height/2+(hover.y-camera.view.y)*camera.view.zoom,
+      radiusWorld()*camera.view.zoom,0,2*Math.PI)
+    ctx.strokeStyle='#2563eb'
+    ctx.stroke()
+    ctx.restore()
+  }
   byId('ratio').textContent = Math.round(camera.view.zoom * 100) + '%'
   byId('back').disabled = !(camera.past.length || wheelStart)
   byId('next').disabled = !camera.future.length || !!wheelStart
   byId('selection').disabled = !selected.size
-  if (drag || wheelStart) floating.hidden = true
+  if (gesture || drag || wheelStart) floating.hidden = true
   else updatePanels()
 }
 
@@ -62,7 +71,7 @@ function finishWheel() {
 }
 
 function navigate(target) {
-  if (!target || drag) return
+  if (!target || gesture || drag) return
   finishWheel()
   closeContext()
   const start = camera.view
@@ -92,7 +101,7 @@ for (const id of ['back', 'next']) {
 canvas.addEventListener('wheel', event => {
   event.preventDefault()
   closeContext()
-  if (drag || !event.deltaY) return
+  if (gesture || drag || !event.deltaY) return
   const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1
   const target = zoomAt(camera.view, event.offsetX - width / 2, event.offsetY - height / 2,
     Math.exp(-event.deltaY * unit * .002))
@@ -120,12 +129,13 @@ window.addEventListener('keyup', e => {
 })
 window.addEventListener('blur', () => {
   canvas.classList.remove('pan')
+  finishDrawing(true)
   endDrag(true)
   finishWheel()
 })
 
 canvas.onpointerdown = e => {
-  if (drag || e.button > 1) return
+  if (gesture || drag || e.button > 1) return
   e.preventDefault()
   canvas.focus({ preventScroll: true })
   finishWheel()
@@ -135,6 +145,7 @@ canvas.onpointerdown = e => {
     canvas.classList.add('drag')
     return
   }
+  if (kinds[tool] || tool === 'E') return beginDrawing(e)
   const hit = hitAt(e)
   if (tool === 'T' && hit?.id === card.id) return editCard()
   if (tool !== 'V') {
@@ -146,15 +157,22 @@ canvas.onpointerdown = e => {
   refresh()
 }
 canvas.onpointermove = e => {
+  if (!drag && (gesture || tool === 'E')) return moveDrawing(e)
   if (drag?.id !== e.pointerId) return
   const center = worldAt(drag.start, drag.x - e.clientX, drag.y - e.clientY)
   camera.view = { ...center, zoom: drag.start.zoom }
   refresh()
 }
+canvas.onpointerleave = () => { hover = null; refresh() }
 canvas.onpointerup = e => {
+  if (gesture?.id === e.pointerId) {
+    moveDrawing(e)
+    finishDrawing(false)
+  }
   if (drag?.id === e.pointerId) endDrag(false)
 }
 canvas.onpointercancel = canvas.onlostpointercapture = e => {
+  if (gesture?.id === e.pointerId) finishDrawing(true)
   if (drag?.id === e.pointerId) endDrag(true)
 }
 

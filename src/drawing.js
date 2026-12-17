@@ -1,0 +1,296 @@
+const kinds = {R:'四角形',O:'円・楕円',L:'直線',A:'矢印',P:'ペン',round:'角丸四角形',triangle:'三角形',diamond:'ひし形',both:'両端矢印',poly:'折れ線',bubble:'吹き出し'}
+const defaults = {stroke:'#2563eb',fill:'#dbeafe',solid:true,line:true,weight:3,dash:'実線',fade:0,radius:16,tip:'三角'}
+let preset = {...defaults}, copied, gesture, hover
+const linear = k => ['L','A','both','poly','P'].includes(k)
+const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y)
+function bounds(points) {
+  let x=Infinity,y=Infinity,r=-Infinity,b=-Infinity
+  for(const p of points) {
+    x=Math.min(x,p.x)
+    y=Math.min(y,p.y)
+    r=Math.max(r,p.x)
+    b=Math.max(b,p.y)
+  }
+  return {x,y,w:r-x,h:b-y}
+}
+
+function outline({kind:k,x,y,w,h,points,format:f}) {
+  const path=new Path2D()
+  if(linear(k)) {
+    path.moveTo(points[0].x,points[0].y)
+    for(const p of points.slice(1)) path.lineTo(p.x,p.y)
+    if(points.length===1) path.lineTo(x+.001,y)
+  } else if(k==='O') path.ellipse(x+w/2,y+h/2,w/2,h/2,0,0,2*Math.PI)
+  else if(k==='R'||k==='round') path.roundRect(x,y,w,h,f.radius)
+  else {
+    const vertices = {
+      triangle:[[.5,0],[1,1],[0,1]],
+      diamond:[[.5,0],[1,.5],[.5,1],[0,.5]],
+      bubble:[[0,0],[1,0],[1,.78],[.45,.78],[.18,1],[.25,.78],[0,.78]]
+    }
+    for(const [u,v] of vertices[k]) path.lineTo(x+w*u,y+h*v)
+    path.closePath()
+  }
+  return path
+}
+
+function drawShape(c,i,zoom,chosen,hot) {
+  const {kind:k,format:f,points,x,y,w,h}=i
+  const path=outline(i)
+  c.save()
+  c.globalAlpha=1-f.fade/100
+  c.lineCap=c.lineJoin='round'
+  if(!linear(k)&&f.solid) {
+    c.fillStyle=f.fill
+    c.fill(path)
+  }
+  if(f.line) {
+    c.strokeStyle=c.fillStyle=f.stroke
+    c.lineWidth=f.weight
+    c.setLineDash(f.dash==='破線'?[4*f.weight,3*f.weight]:f.dash==='点線'?[.01,2*f.weight]:[])
+    c.stroke(path)
+    c.setLineDash([])
+    if(k==='A'||k==='both') {
+      const [a,b]=points
+      for(const [p,q] of k==='A'?[[a,b]]:[[a,b],[b,a]]) {
+        c.save()
+        c.translate(q.x,q.y)
+        c.rotate(Math.atan2(q.y-p.y,q.x-p.x))
+        const size=Math.min(distance(a,b)/3,9+2*f.weight)
+        c.beginPath()
+        if(f.tip==='丸') c.arc(0,0,size/2,0,2*Math.PI)
+        else {
+          c.moveTo(-size,-size/2)
+          c.lineTo(0,0)
+          c.lineTo(-size,size/2)
+        }
+        if(f.tip==='開き') c.stroke()
+        else c.fill()
+        c.restore()
+      }
+    }
+  }
+  c.globalAlpha=1
+  c.strokeStyle='#2563eb'
+  if(chosen) {
+    c.lineWidth=1/zoom
+    c.strokeRect(x-4/zoom,y-4/zoom,w+8/zoom,h+8/zoom)
+  }
+  if(hot) {
+    if(byId('erase').selectedIndex) {
+      c.beginPath()
+      c.arc(hot.x,hot.y,radiusWorld(),0,2*Math.PI)
+      c.clip()
+    }
+    c.globalAlpha=.5
+    c.strokeStyle='#f97316'
+    c.lineWidth=f.weight+6/zoom
+    c.stroke(path)
+  }
+  c.restore()
+}
+
+function shapeHit(i,p) {
+  const path=outline(i)
+  ctx.save()
+  ctx.resetTransform()
+  ctx.lineWidth=i.format.weight+8/camera.view.zoom
+  ctx.lineCap='round'
+  const hit=ctx.isPointInStroke(path,p.x,p.y)||(!linear(i.kind)&&ctx.isPointInPath(path,p.x,p.y))
+  ctx.restore()
+  return hit
+}
+
+// 各線分と消去円の交点で切り分け、円外の連続区間を残す。
+function cut(points,p,r) {
+  if(points.length===1) return distance(points[0],p)<=r?[]:null
+  let run=[points[0]], changed=false
+  const parts=[]
+  for(let j=1;j<points.length;j++) {
+    const a=points[j-1],b=points[j],dx=b.x-a.x,dy=b.y-a.y
+    const len=dx*dx+dy*dy
+    if(!len) continue
+    const at=t=>({x:a.x+t*dx,y:a.y+t*dy})
+    const mid=((p.x-a.x)*dx+(p.y-a.y)*dy)/len
+    const span=Math.sqrt((r*r-distance(p,at(mid))**2)/len)
+    const lo=Math.max(0,mid-span),hi=Math.min(1,mid+span)
+    if(!(lo<hi)) {run.push(b);continue}
+    changed=true
+    if(lo>0) run.push(at(lo))
+    if(run.length>1) parts.push(run)
+    run=hi<1?[at(hi),b]:[]
+  }
+  if(run.length>1) parts.push(run)
+  return changed?parts:null
+}
+
+const radiusWorld=()=>Number(byId('size').value)/2/camera.view.zoom
+function eraseAt(p) {
+  const r=radiusWorld()
+  for(const i of items) {
+    if(i.kind!=='P'||i.locked) continue
+    const range=r+i.format.weight/2
+    if(p.x<i.x-range||p.x>i.x+i.w+range||p.y<i.y-range||p.y>i.y+i.h+range) continue
+    const runs=gesture.changes.get(i)??[i.points]
+    const next=[]
+    let touched=false
+    for(const run of runs) {
+      const pieces=cut(run,p,range)
+      if(!pieces) next.push(run)
+      else {
+        touched=true
+        if(byId('erase').selectedIndex) next.push(...pieces)
+      }
+    }
+    if(touched) gesture.changes.set(i,next)
+  }
+}
+function preview() {
+  if(gesture?.draft) return [...items,gesture.draft]
+  if(!gesture?.changes.size) return items
+  return items.flatMap(i=>gesture.changes.get(i)?.map(points=>({...i,points,...bounds(points)}))??[i])
+}
+function cursorPoint(e) {
+  return worldAt(camera.view,e.offsetX-width/2,e.offsetY-height/2)
+}
+function beginDrawing(e) {
+  const p=cursorPoint(e)
+  selected.clear()
+  canvas.setPointerCapture(e.pointerId)
+  const draft=tool==='E'?null:board.create('drawing',{kind:byId('kind').value,format:{...preset},
+    points:[p],z:items.at(-1).z+1,...bounds([p])})
+  gesture={id:e.pointerId,last:p,draft,changes:new Map()}
+  moveDrawing(e)
+}
+function moveDrawing(e) {
+  const p=cursorPoint(e)
+  if(tool==='E') hover=p
+  if(gesture?.id===e.pointerId) {
+    const {last,draft}=gesture
+    if(!draft) {
+      const n=Math.max(1,Math.ceil(distance(last,p)/radiusWorld()*2))
+      for(let j=1;j<=n;j++) eraseAt({x:last.x+(p.x-last.x)*j/n,y:last.y+(p.y-last.y)*j/n})
+    } else if(distance(last,p)) {
+      if(draft.kind==='poly') draft.points=[draft.points[0],{x:p.x,y:draft.points[0].y},p]
+      else if(draft.kind==='P') draft.points.push(p)
+      else draft.points[1]=p
+      Object.assign(draft,bounds(draft.points))
+    }
+    gesture.last=p
+  }
+  refresh()
+}
+function finishDrawing(cancel) {
+  hover=null
+  if(!gesture) return
+  const {id,draft,changes}=gesture
+  gesture=null
+  canvas.releasePointerCapture(id)
+  if(!cancel&&draft&&(draft.kind==='P'||draft.w+draft.h>0)) {
+    board.edit({add:[draft]})
+    if(tool!=='P') selected.add(draft.id)
+    completeTool()
+  } else if(!cancel&&changes.size) {
+    let z=items.at(-1).z
+    const update=[],add=[],remove=[]
+    for(const [i,runs] of changes) {
+      if(!runs.length) remove.push(i.id)
+      runs.forEach((points,index)=>{
+        const part={...i,points,...bounds(points)}
+        if(index) add.push(board.create(i.type,{...part,z:++z}))
+        else update.push(part)
+      })
+    }
+    board.edit({update,add,remove})
+  }
+  items=board.snapshot()
+  refresh()
+}
+
+function setupDrawing() {
+  byId('erase').onchange=updateTool
+  const kind=byId('kind')
+  kind.add(new Option('種類を選択',''))
+  kind.options[0].disabled=true
+  for(const [key,name] of Object.entries(kinds)) kind.add(new Option(name,key))
+  kind.onchange=()=>{
+    const value=kind.value
+    chooseTool(value in {R:1,O:1,L:1,A:1,P:1}?value:value==='both'?'A':value==='poly'?'L':'R')
+    kind.value=value
+    if(value==='round') preset.radius=16
+    updateTool()
+    canvas.focus()
+  }
+  for(const key of Object.keys(defaults)) {
+    const field=byId(key)
+    field.onchange=()=>{
+      const value=field.type==='checkbox'?field.checked:field.type==='number'?
+        Math.max(+field.min,Math.min(+field.max,Math.round(+field.value))):field.value
+      applyFormat({[key]:value})
+      if(field.type==='color') remember(value)
+    }
+  }
+  const recent=[]
+  function remember(color) {
+    if(recent.includes(color)) recent.splice(recent.indexOf(color),1)
+    recent.unshift(color)
+    swatches('recent',recent.slice(0,6))
+    recent.length=Math.min(6,recent.length)
+  }
+  function swatches(id,colors) {
+    byId(id).replaceChildren(...colors.map(color=>{
+      const button=document.createElement('button')
+      button.title=color
+      button.style.backgroundColor=color
+      button.onclick=()=>setColor(color)
+      return button
+    }))
+  }
+  function setColor(color) {
+    applyFormat({[byId('target').value]:color})
+    remember(color)
+  }
+  swatches('colors',['#172554','#2563eb','#059669','#f59e0b','#dc2626','#ffffff'])
+  byId('hex').onchange=e=>{
+    if(/^#?[0-9a-f]{6}$/i.test(e.target.value)) setColor('#'+e.target.value.slice(-6).toLowerCase())
+    else announce('HEX は6桁で入力してください')
+    e.target.value=''
+  }
+  byId('copyStyle').onclick=()=>{
+    copied={...targets()[0].format}
+    refresh()
+    announce('書式をコピーしました')
+  }
+  byId('pasteStyle').onclick=()=>applyFormat(copied)
+  byId('lockPen').onchange=e=>{
+    board.edit({update:targets().filter(i=>i.kind==='P').map(i=>({...i,locked:e.target.checked}))})
+    items=board.snapshot()
+    refresh()
+  }
+}
+function targets() {
+  return tool==='V'?items.filter(i=>i.kind&&selected.has(i.id)):[]
+}
+function applyFormat(change) {
+  const update=targets().map(i=>({...i,format:{...i.format,...change}}))
+  if(update.length) {
+    board.edit({update})
+    items=board.snapshot()
+  } else Object.assign(preset,change)
+  refresh()
+}
+function showDrawing() {
+  if (!kinds[tool]) byId('kind').value=''
+  const [i]=targets()
+  byId('eraser').hidden=tool!=='E'
+  byId('format').hidden=tool==='E'
+  byId('copyStyle').disabled=!i
+  byId('pasteStyle').disabled=!copied
+  byId('lockPen').parentElement.hidden=i?.kind!=='P'
+  byId('lockPen').checked=!!i?.locked
+  for(const [key,value] of Object.entries(i?.format??preset)) {
+    const field=byId(key)
+    if(document.activeElement!==field||field.type!=='number')
+      field[typeof value==='boolean'?'checked':'value']=value
+  }
+}

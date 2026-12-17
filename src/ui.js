@@ -72,18 +72,23 @@ function updateTool() {
   pin.textContent = pinned ? '固定中' : '固定'
   canvas.classList.toggle('hand', tool === 'H')
   const continuous = tool === 'P' || tool === 'E'
-  byId('activeTool').textContent = tools.get(tool)[0] + (pinned ? '・固定' : continuous ? '・連続' : '')
+  const name = tool === 'E' ? byId('erase').value :
+    (kinds[tool] && kinds[byId('kind').value]) || tools.get(tool)[0]
+  byId('activeTool').textContent = name + (pinned ? '・固定' : continuous ? '・連続' : '')
   refresh()
 }
 
 function chooseTool(key) {
+  finishDrawing(true)
+  if (key === 'R') preset.radius = 0
+  if (kinds[key]) byId('kind').value = key
   endDrag(true)
   closeContext()
   if (key !== tool) pinned = false
   tool = key
   updateTool()
-  announce(key === 'T' ? 'カードをクリックして編集' :
-    ['V', 'H'].includes(key) ? tools.get(key)[0] : '描画機能は開発予定です')
+  announce(key === 'E' ? '手書き線のみ対象' : key === 'T' ? 'カードをクリックして編集' :
+    ['V', 'H','R','O','P','E','A','L'].includes(key) ? tools.get(key)[0] : '描画機能は開発予定です')
 }
 
 // 作成・挿入・文字編集が確定した時だけ呼ぶ。キャンセルは Esc で処理する。
@@ -111,13 +116,13 @@ function syncBoard() {
 }
 for (const action of ['undo', 'redo']) {
   byId(action).onclick = () => {
-    if (board[action]()) syncBoard()
+    if (!gesture && board[action]()) syncBoard()
   }
 }
 
 function hitAt(e) {
   const p = worldAt(camera.view, e.offsetX - width / 2, e.offsetY - height / 2)
-  return items.findLast(i => p.x >= i.x && p.x <= i.x + i.w && p.y >= i.y && p.y <= i.y + i.h)
+  return items.findLast(i => i.kind ? shapeHit(i,p) : p.x >= i.x && p.x <= i.x + i.w && p.y >= i.y && p.y <= i.y + i.h)
 }
 
 function positionPopup(element, x, y) {
@@ -127,16 +132,17 @@ function positionPopup(element, x, y) {
 }
 
 function updatePanels() {
+  showDrawing()
   byId('undo').disabled = !board.canUndo
   byId('redo').disabled = !board.canRedo
   const chosen = items.filter(i => selected.has(i.id))
   const first = chosen[0]
   const single = chosen.length === 1
   byId('summary').textContent = single ?
-    (first.type === 'area' ? 'エリア · ' + first.text : 'カード') +
+    (first.type === 'area' ? 'エリア · ' + first.text : kinds[first.kind] || 'カード') +
       '\n' + first.w + ' × ' + first.h + ' px' :
     chosen.length ? chosen.length + ' 件を選択' : '選択なし'
-  byId('ink').disabled = !chosen.length
+  byId('ink').disabled = !chosen.length || !!first?.kind
   const ink = first?.ink || '#1e40af'
   if (byId('ink').value !== ink) byId('ink').value = ink
   for (const button of document.querySelectorAll('[data-action]')) {
@@ -328,6 +334,7 @@ window.addEventListener('keydown', e => {
   }
 })
 
+setupDrawing()
 updateTool()
 new ResizeObserver(resize).observe(canvas)
 resize()

@@ -76,6 +76,32 @@
       <p id="summary">選択なし</p>
       <label>文字色 <input id="ink" type="color" value="#1e40af"></label>
     </section>
+    <section>
+      <label>描画の種類<select id="kind"></select></label>
+      <div id="eraser" hidden>
+        <label>消しゴム<select id="erase"><option>一筆消去</option><option>部分消去</option></select></label>
+        <label>直径 (px)<input id="size" type="range" min="4" max="100" value="24"></label>
+        <p>ペンの線だけが対象です。オレンジの部分が消えます。</p>
+      </div>
+      <div id="format">
+        <label>線色<input type="color" id="stroke"></label>
+        <label>線を表示<input type="checkbox" id="line"></label>
+        <label>太さ<input type="number" min="1" max="40" id="weight"></label>
+        <label>線種<select id="dash"><option>実線</option><option>破線</option><option>点線</option></select></label>
+        <label>線端<select id="tip"><option>三角</option><option>開き</option><option>丸</option></select></label>
+        <label>塗り色<input type="color" id="fill"></label>
+        <label>塗りつぶし<input type="checkbox" id="solid"></label>
+        <label>角丸半径<input type="number" id="radius" min="0" max="500"></label>
+        <label>透明度 (%)<input type="number" id="fade" min="0" max="100"></label>
+        <label>色の適用先<select id="target"><option value="stroke">線</option><option value="fill">塗り</option></select></label>
+        <input aria-label="HEX" id="hex" placeholder="#2563eb" maxlength="7">
+        <div id="colors"></div>
+        最近の色<div id="recent"></div>
+        <button id="copyStyle">書式コピー</button>
+        <button id="pasteStyle">適用</button>
+        <label>消去ロック<input id="lockPen" type="checkbox"></label>
+      </div>
+    </section>
     <section class="editor">
       <h3>議題のカード</h3>
       <input aria-label="カードの文字" placeholder="文字を入力" maxlength="40" autocomplete="off" spellcheck="false">
