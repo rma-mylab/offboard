@@ -107,6 +107,7 @@ function chooseTool(key) {
   finishDrawing(true)
   if (key === 'R') preset.radius = 0
   if (kinds[key]) byId('kind').value = key
+  hints=[]
   stopMotion(true)
   endDrag(true)
   closeContext()
@@ -151,6 +152,7 @@ for (const action of ['undo', 'redo']) {
 function hitAt(e) {
   const p = worldAt(camera.view, e.offsetX - width / 2, e.offsetY - height / 2)
   return items.findLast(i => {
+    if(i.type==='group') return false
     const q=turn(i,p,-1)
     return i.kind ? shapeHit(i,q) : q.x>=i.x&&q.x<=i.x+i.w&&q.y>=i.y&&q.y<=i.y+i.h
   })
@@ -170,16 +172,16 @@ function updatePanels() {
   const first = chosen[0]
   const single = chosen.length === 1
   byId('summary').textContent = single ?
-    (first.type === 'area' ? 'エリア · ' + first.text : kinds[first.kind] || 'カード') +
+    (first.type === 'area' ? 'エリア · ' + first.text : first.name || kinds[first.kind] || 'カード') +
       '\n' + first.w + ' × ' + first.h + ' px' :
     chosen.length ? chosen.length + ' 件を選択' : '選択なし'
   showEditing()
-  byId('ink').disabled = !chosen.length || first?.lock==='full' || !!first?.kind
+  byId('ink').disabled = !chosen.length || fullyLocked(first) || !!first?.kind
   const ink = first?.ink || '#1e40af'
   if (byId('ink').value !== ink) byId('ink').value = ink
   for (const button of document.querySelectorAll('[data-action]')) {
     const action = button.dataset.action
-    button.disabled = action === 'edit' ? !single || first.type !== 'card' || first.lock==='full' :
+    button.disabled = action === 'edit' ? !single || first.type !== 'card' || fullyLocked(first) :
       ['selection', 'clear'].includes(action) && !chosen.length
   }
   floating.hidden = true
@@ -197,7 +199,7 @@ function updatePanels() {
 }
 
 byId('ink').onchange = e => {
-  const update = items.filter(i=>selected.has(i.id)&&!i.kind&&i.lock!=='full').map(i => ({ ...i, ink: e.target.value }))
+  const update = items.filter(i=>selected.has(i.id)&&!fullyLocked(i)&&!i.kind&&i.lock!=='full').map(i => ({ ...i, ink: e.target.value }))
   if (board.edit({ update })) {
     items = board.snapshot()
     refresh()
@@ -209,7 +211,7 @@ function closeContext() {
 }
 
 function editCard(hit=objects()[0]) {
-  if(hit?.type!=='card'||hit.lock==='full') return
+  if(hit?.type!=='card'||fullyLocked(hit)) return
   selected.clear()
   selected.add(hit.id)
   showEditing()
@@ -221,6 +223,11 @@ function editCard(hit=objects()[0]) {
 }
 
 canvas.ondblclick = e => {
+  const child=hitAt(e)
+  if(tool==='V'&&child?.groupId) {
+    selectItems([child])
+    refresh()
+  }
   if (tool === 'V' && hitAt(e)?.type === 'card') editCard(hitAt(e))
 }
 canvas.oncontextmenu = e => {

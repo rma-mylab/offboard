@@ -160,12 +160,16 @@ canvas.onpointerdown = e => {
 canvas.onpointermove = e => {
   if(motion?.id===e.pointerId) return moveMotion(e)
   if (!drag && (gesture || tool === 'E')) return moveDrawing(e)
+  if(!drag&&['L','A','both'].includes(byId('kind').value)) {
+    snap(cursorPoint(e))
+    return refresh()
+  }
   if (drag?.id !== e.pointerId) return
   const center = worldAt(drag.start, drag.x - e.clientX, drag.y - e.clientY)
   camera.view = { ...center, zoom: drag.start.zoom }
   refresh()
 }
-canvas.onpointerleave = () => { hover = null; refresh() }
+canvas.onpointerleave = () => { hover = null; hints=[]; refresh() }
 canvas.onpointerup = e => {
   if(motion?.id===e.pointerId) { moveMotion(e); stopMotion(false) }
   if (gesture?.id === e.pointerId) {
@@ -182,7 +186,7 @@ canvas.onpointercancel = canvas.onlostpointercapture = e => {
 
 function commit() {
   const memo=board.get(input.dataset.id)
-  if(!memo||memo.lock==='full'||motion||gesture) return
+  if(!memo||fullyLocked(memo)||motion||gesture) return
   if (input.value !== board.get(input.dataset.id).text) {
     board.edit({ update: [{ ...board.get(input.dataset.id), text: input.value }] })
   }

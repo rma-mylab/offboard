@@ -129,7 +129,7 @@ const radiusWorld=()=>Number(byId('size').value)/2/camera.view.zoom
 function eraseAt(p) {
   const r=radiusWorld()
   for(const i of items) {
-    if(i.kind!=='P'||i.locked||i.lock) continue
+    if(i.kind!=='P'||i.locked||motionLocked(i)) continue
     const range=r+i.format.weight/2
     if(!i.angle&&(p.x<i.x-range||p.x>i.x+i.w+range||p.y<i.y-range||p.y>i.y+i.h+range)) continue
     const runs=gesture.changes.get(i)??[i.points.map(q=>turn(i,q))]
@@ -160,6 +160,10 @@ function beginDrawing(e) {
   canvas.setPointerCapture(e.pointerId)
   const draft=tool==='E'?null:board.create('drawing',{kind:byId('kind').value,format:{...preset},
     points:[p],z:items.at(-1).z+1,...bounds([p])})
+  if(draft&&['L','A','both'].includes(draft.kind)) {
+    const {point,ref}=snap(p)
+    Object.assign(draft,{type:'connector',start:ref,points:[point]},bounds([point]))
+  }
   gesture={id:e.pointerId,last:p,draft,changes:new Map()}
   moveDrawing(e)
 }
@@ -174,7 +178,11 @@ function moveDrawing(e) {
     } else if(distance(last,p)) {
       if(draft.kind==='poly') draft.points=[draft.points[0],{x:p.x,y:draft.points[0].y},p]
       else if(draft.kind==='P') draft.points.push(p)
-      else draft.points[1]=p
+      else if(draft.type==='connector') {
+        const {point,ref}=snap(p)
+        draft.end=ref
+        draft.points[1]=point
+      } else draft.points[1]=p
       Object.assign(draft,bounds(draft.points))
     }
     gesture.last=p
@@ -185,6 +193,7 @@ function finishDrawing(cancel) {
   hover=null
   if(!gesture) return
   const {id,draft,changes}=gesture
+  hints=[]
   gesture=null
   canvas.releasePointerCapture(id)
   if(!cancel&&draft&&(draft.kind==='P'||draft.w+draft.h>0)) {
@@ -213,7 +222,7 @@ function finishDrawing(cancel) {
         else update.push(part)
       })
     }
-    board.edit({update,add,remove})
+    commitScene({update,add,remove})
   }
   items=board.snapshot()
   refresh()
@@ -281,7 +290,7 @@ function setupDrawing() {
   }
   byId('pasteStyle').onclick=()=>applyFormat(copied)
   byId('lockPen').onchange=e=>{
-    board.edit({update:targets().filter(i=>i.kind==='P'&&i.lock!=='full').map(i=>({...i,locked:e.target.checked}))})
+    board.edit({update:targets().filter(i=>i.kind==='P'&&!fullyLocked(i)).map(i=>({...i,locked:e.target.checked}))})
     items=board.snapshot()
     refresh()
   }
@@ -290,7 +299,7 @@ function targets() {
   return tool==='V'?items.filter(i=>i.kind&&selected.has(i.id)):[]
 }
 function applyFormat(change) {
-  const update=targets().filter(i=>i.lock!=='full').map(i=>({...i,format:{...i.format,...change}}))
+  const update=targets().filter(i=>!fullyLocked(i)).map(i=>({...i,format:{...i.format,...change}}))
   if(update.length) {
     board.edit({update})
     items=board.snapshot()
@@ -302,10 +311,12 @@ function showDrawing() {
   const [i]=targets()
   byId('eraser').hidden=tool!=='E'
   byId('format').hidden=tool==='E'
+  const fixed=!!i&&targets().every(fullyLocked)
+  for(const field of document.querySelectorAll('#format input,#format select,#format button')) field.disabled=fixed
   byId('copyStyle').disabled=!i
-  byId('pasteStyle').disabled=!copied
+  byId('pasteStyle').disabled=!copied||fixed
   byId('lockPen').parentElement.hidden=i?.kind!=='P'
-  byId('lockPen').disabled=i?.lock==='full'
+  byId('lockPen').disabled=fixed
   byId('lockPen').checked=!!i?.locked
   for(const [key,value] of Object.entries(i?.format??preset)) {
     const field=byId(key)
