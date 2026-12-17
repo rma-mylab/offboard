@@ -107,6 +107,7 @@ function chooseTool(key) {
   finishDrawing(true)
   if (key === 'R') preset.radius = 0
   if (kinds[key]) byId('kind').value = key
+  stopMotion(true)
   endDrag(true)
   closeContext()
   if (key !== tool) pinned = false
@@ -133,7 +134,9 @@ pin.onclick = () => {
 
 function syncBoard() {
   items = board.snapshot()
-  const memo = board.get(card.id)
+  const ids=new Set(items.map(i=>i.id))
+  for(const id of selected) if(!ids.has(id)) selected.delete(id)
+  const memo = board.get(input.dataset.id)||card
   input.value = memo.text
   canvas.setAttribute('aria-label', memo.text || '最初のメモ')
   cancelAnimationFrame(frame)
@@ -141,13 +144,16 @@ function syncBoard() {
 }
 for (const action of ['undo', 'redo']) {
   byId(action).onclick = () => {
-    if (!gesture && board[action]()) syncBoard()
+    if (!motion && !drag && !gesture && board[action]()) syncBoard()
   }
 }
 
 function hitAt(e) {
   const p = worldAt(camera.view, e.offsetX - width / 2, e.offsetY - height / 2)
-  return items.findLast(i => i.kind ? shapeHit(i,p) : p.x >= i.x && p.x <= i.x + i.w && p.y >= i.y && p.y <= i.y + i.h)
+  return items.findLast(i => {
+    const q=turn(i,p,-1)
+    return i.kind ? shapeHit(i,q) : q.x>=i.x&&q.x<=i.x+i.w&&q.y>=i.y&&q.y<=i.y+i.h
+  })
 }
 
 function positionPopup(element, x, y) {
@@ -167,29 +173,31 @@ function updatePanels() {
     (first.type === 'area' ? 'エリア · ' + first.text : kinds[first.kind] || 'カード') +
       '\n' + first.w + ' × ' + first.h + ' px' :
     chosen.length ? chosen.length + ' 件を選択' : '選択なし'
-  byId('ink').disabled = !chosen.length || !!first?.kind
+  showEditing()
+  byId('ink').disabled = !chosen.length || first?.lock==='full' || !!first?.kind
   const ink = first?.ink || '#1e40af'
   if (byId('ink').value !== ink) byId('ink').value = ink
   for (const button of document.querySelectorAll('[data-action]')) {
     const action = button.dataset.action
-    button.disabled = action === 'edit' ? !single || first.id !== card.id :
+    button.disabled = action === 'edit' ? !single || first.type !== 'card' || first.lock==='full' :
       ['selection', 'clear'].includes(action) && !chosen.length
   }
   floating.hidden = true
   if (!first || tool !== 'V' || drag || wheelStart || !contextMenu.hidden || body.classList.contains('focus')) return
   const { x, y, zoom } = camera.view
-  const left = width / 2 + (first.x - x) * zoom
-  const top = height / 2 + (first.y - y) * zoom
-  const bottom = top + first.h * zoom
-  if (left > width || top > height || left + first.w * zoom < 0 || bottom < 0) return
+  const rect=box(first)
+  const left = width / 2 + (rect.x - x) * zoom
+  const top = height / 2 + (rect.y - y) * zoom
+  const bottom = top + rect.h * zoom
+  if (left > width || top > height || left + rect.w * zoom < 0 || bottom < 0) return
   floating.hidden = false
   const above = top - floating.offsetHeight - 8
-  positionPopup(floating, left + (first.w * zoom - floating.offsetWidth) / 2,
-    above >= 0 ? above : bottom + 8)
+  positionPopup(floating, left + (rect.w * zoom - floating.offsetWidth) / 2,
+    above >= 0 ? above : bottom + 30)
 }
 
 byId('ink').onchange = e => {
-  const update = items.filter(i => selected.has(i.id)).map(i => ({ ...i, ink: e.target.value }))
+  const update = objects().filter(i=>!i.kind&&i.lock!=='full').map(i => ({ ...i, ink: e.target.value }))
   if (board.edit({ update })) {
     items = board.snapshot()
     refresh()
@@ -200,9 +208,11 @@ function closeContext() {
   contextMenu.hidden = true
 }
 
-function editCard() {
+function editCard(hit=objects()[0]) {
+  if(hit?.type!=='card'||hit.lock==='full') return
   selected.clear()
-  selected.add(card.id)
+  selected.add(hit.id)
+  showEditing()
   showPanel('rightToggle', true)
   if (body.classList.contains('focus')) body.classList.add('peek')
   refresh()
@@ -211,7 +221,7 @@ function editCard() {
 }
 
 canvas.ondblclick = e => {
-  if (tool === 'V' && hitAt(e)?.id === card.id) editCard()
+  if (tool === 'V' && hitAt(e)?.type === 'card') editCard(hitAt(e))
 }
 canvas.oncontextmenu = e => {
   e.preventDefault()
@@ -347,6 +357,7 @@ window.addEventListener('keydown', e => {
     focusMode(false)
     return
   }
+  if (editKey(e)) return
   if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
   if (e.code === 'Space' && !e.target.closest?.('button')) {
     e.preventDefault()
@@ -359,6 +370,7 @@ window.addEventListener('keydown', e => {
   }
 })
 
+setupEditing()
 setupDrawing()
 updateTool()
 new ResizeObserver(resize).observe(canvas)
