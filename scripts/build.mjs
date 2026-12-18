@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto'
 import { readFile, mkdir, writeFile } from 'node:fs/promises'
 
 const root = new URL('../', import.meta.url)
-const inputs = ['src/index.html', 'src/style.css', 'src/board.js', 'src/view.js', 'src/drawing.js', 'src/edit.js', 'src/areas.js', 'src/app.js', 'src/ui.js', 'src/rich.js', 'src/image-format.js', 'src/images.js', 'src/logo.svg', 'LICENSE']
-const [template, css, model, view, drawing, editing, areas, app, ui, rich, imageFormat, images, logo, license] = await Promise.all(inputs.map(async path =>
+const inputs = ['src/index.html', 'src/style.css', 'src/board.js', 'src/view.js', 'src/drawing.js', 'src/edit.js', 'src/areas.js', 'src/app.js', 'src/ui.js', 'src/rich.js', 'src/image-format.js', 'src/images.js', 'src/zip.js', 'src/ofbd-schema.js', 'src/ofbd.js', 'src/logo.svg', 'LICENSE']
+const [template, css, model, view, drawing, editing, areas, app, ui, rich, imageFormat, images, zip, ofbdSchema, ofbd, logo, license] = await Promise.all(inputs.map(async path =>
   (await readFile(new URL(path, root), 'utf8')).replace(/\r\n?/g, '\n')
 ))
-const js = [model, view, drawing, editing, areas, app, rich, imageFormat, images, ui].join('\n;\n')
+const js = [model, view, drawing, editing, areas, app, rich, imageFormat, images, zip, ofbdSchema, ofbd, ui].join('\n;\n')
 const hash = text => createHash('sha256').update(text).digest('base64')
 if (/<\/script/i.test(js) || /<\/style/i.test(css)) throw Error('Unsafe inline closing tag')
 const fields = {

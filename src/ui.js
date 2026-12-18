@@ -141,7 +141,7 @@ function syncBoard() {
   syncImageBitmaps()
   const ids=new Set(items.map(i=>i.id))
   for(const id of selected) if(!ids.has(id)) selected.delete(id)
-  const memo = board.get(input.dataset.id)||card
+  const memo = board.get(input.dataset.id)||{}
   loadText(memo)
   canvas.setAttribute('aria-label', memo.text || '最初のメモ')
   cancelAnimationFrame(frame)
@@ -399,6 +399,7 @@ window.addEventListener('keydown', e => {
 setupEditing()
 setupDrawing()
 setupImages()
+setupOfbd()
 updateTool()
 new ResizeObserver(resize).observe(canvas)
 resize()

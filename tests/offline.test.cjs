@@ -126,6 +126,7 @@ for (const channel of ['chrome', 'msedge']) {
       await t.test('ツールの固定・連続使用・入力保護', () => toolKeys(page))
       await t.test('集中モードと全画面', () => displayModes(page))
       await t.test('共通の画面部品と狭幅メニュー', () => layout(page))
+      await t.test('.ofbd の独立コンテキスト往復と読込失敗時の保持', () => ofbdRoundtrip(browser, url, dir))
       await page.setViewportSize({width:390,height:740})
       assert.equal(await canvas.getAttribute('aria-label'), '入力中')
       assert.equal(await page.locator('b').count(), 0)
@@ -1562,5 +1563,111 @@ async function richAcceptance(page) {
       assert.ok(calls.length>1&&calls[0][3]<1)
       assert.ok(calls[0][2]<calls.at(-1)[2]&&calls[0][1]<calls.at(-1)[1])
     } else assert.equal((await last()).type,'connector')
+  }
+}
+
+async function ofbdRoundtrip(browser, url, dir) {
+  const source = await browser.newContext({ offline: true, viewport: { width: 1280, height: 800 } })
+  const page = await source.newPage()
+  await page.goto(url)
+  await page.evaluate(async () => {
+    const surface = document.createElement('canvas')
+    surface.width = 40
+    surface.height = 30
+    const g = surface.getContext('2d')
+    g.fillStyle = '#ae5977'
+    g.fillRect(0, 0, 40, 30)
+    const asset = await new Promise(resolve => surface.toBlob(resolve))
+    const nested = board.create('area', { z: 3, x: 0, y: 0, w: 130, h: 90, text: '小区画', parentAreaId: home.id })
+    const group = board.create('group', { z: 4, x: 0, y: 0, w: 70, h: 40, name: '試験組', areaId: nested.id })
+    const shape = board.create('drawing', {
+      z: 5, kind: 'round', groupId: group.id, x: 0, y: 0, w: 70, h: 40,
+      format: { ...defaults }, points: [{ x: 0, y: 0 }, { x: 70, y: 40 }],
+      text: '日付', rich: { base: initialStyle, box: initialBox,
+        runs: [{ start: 0, end: 2, style: { ...initialStyle, bold: true } }] }, lock: 'position'
+    })
+    const image = board.create('image', { z: 6, x: 20, y: 50, w: 40, h: 30, asset, areaId: nested.id, flipX: true, crop: [49.9, 0, 50, 0] })
+    const copy = board.create('image', { ...image, z: 7, x: 80 })
+    const line = board.create('connector', {
+      z: 8, kind: 'A', x: 35, y: 40, w: 5, h: 10, angle: 0, points: [{ x: 35, y: 40 }, { x: 40, y: 50 }],
+      format: { ...defaults }, start: { targetId: shape.id, side: 'bottom' }, end: { targetId: image.id, side: 'top' }
+    })
+    board.edit({ add: [nested, group, shape, image, copy, line] })
+    selected.clear()
+    selected.add(shape.id)
+    syncBoard()
+  })
+  await page.locator('#radius').fill('500')
+  await page.locator('#radius').press('Tab')
+  await page.waitForFunction(() => imageBitmaps.size === 1 && items.find(i => i.kind === 'round').format.radius === 500)
+  const serial = () => ({
+    settings: currentOfbdSettings(),
+    items: board.snapshot().map(({ asset, ...item }) => ({ ...item, ...(asset ? { assetSize: asset.size } : {}) }))
+  })
+  const expected = await page.evaluate(serial)
+  const downloadEvent = page.waitForEvent('download')
+  await page.click('#file')
+  await page.click('#saveBoard')
+  const saved = await downloadEvent
+  const path = join(dir, 'roundtrip.ofbd')
+  await saved.saveAs(path)
+  const context = await browser.newContext({ offline: true })
+  try {
+    const fresh = await context.newPage()
+    await fresh.goto(url)
+    const chooser = fresh.waitForEvent('filechooser')
+    await fresh.click('#file')
+    await fresh.click('#openBoard')
+    await (await chooser).setFiles(path)
+    await fresh.waitForFunction(() => !ofbdBusy && byId('status').textContent === 'ボードを開きました')
+    assert.deepEqual(await fresh.evaluate(serial), expected)
+    assert.equal(await fresh.evaluate(() => new Set(items.flatMap(i => i.asset ? [i.asset] : [])).size), 1)
+    assert.equal(await fresh.evaluate(() => !board.canUndo && !board.canRedo && !selected.size), true)
+    assert.deepEqual(await fresh.evaluate(() => {
+      const shape = items.find(i => i.kind === 'round')
+      selected.add(shape.id)
+      command('ArrowRight')
+      return [board.get(shape.id).lock, board.get(shape.id).x, board.canUndo]
+    }), ['position', 0, false])
+
+    const failures = await fresh.evaluate(async () => {
+      const source = await encodeOfbd(board.snapshot(), currentOfbdSettings())
+      const fields = new Map([...await readStoredZip(source)].map(([path, { blob }]) => [path, blob]))
+      const manifest = JSON.parse(await fields.get('manifest.json').text())
+      const payload = JSON.parse(await fields.get('board.json').text())
+      const group = payload.items.find(i => i.type === 'group')
+      const cases = [
+        ['manifest.json', { ...manifest, version: 2 }],
+        ['manifest.json', { ...manifest, assets: manifest.assets.map(a => ({ ...a, w: a.w + 1 })) }],
+        ['preview.png', null],
+        ['board.json', { ...payload, items: [...payload.items, payload.items[0]] }],
+        ['board.json', { ...payload, items: payload.items.map(i => i === group ? { ...i, groupId: group.id } : i) }],
+        ['board.json', { ...payload, items: payload.items.map(i => i.type === 'image' ? { ...i, assetId: '0'.repeat(64) } : i) }]
+      ]
+      const before = JSON.stringify(board.snapshot())
+      for (const [path, value] of cases) {
+        const entries = new Map(fields)
+        if (value === null) entries.delete(path)
+        else entries.set(path, ofbdJson(value))
+        await openOfbd(await writeStoredZip(entries))
+        if (!byId('status').textContent.startsWith('ボードを開けません') || JSON.stringify(board.snapshot()) !== before)
+          return false
+      }
+      return true
+    })
+    assert.equal(failures, true)
+    await page.evaluate(() => { board.undo(); syncBoard() })
+    const stable = await page.evaluate(() => [items, [...selected], board.canUndo, board.canRedo])
+    assert.deepEqual(stable.slice(2), [true, true])
+    const bytes = readFileSync(path)
+    await page.locator('#boardFile').setInputFiles({
+      name: 'incomplete.ofbd', mimeType: 'application/zip', buffer: bytes.subarray(0, -1)
+    })
+    await page.waitForFunction(() => !ofbdBusy && byId('status').textContent.startsWith('ボードを開けません'))
+    assert.deepEqual(await page.evaluate(() => [items, [...selected], board.canUndo, board.canRedo]), stable)
+  } finally {
+    await context.close()
+    await source.close()
+    unlinkSync(path)
   }
 }
