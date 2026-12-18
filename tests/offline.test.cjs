@@ -914,21 +914,24 @@ async function editingTest(page) {
   await page.fill('#number-angle','45')
   await page.locator('#number-angle').press('Tab')
   await page.selectOption('#kind','R')
-  await draw(200,165,275,200)
+  // 楕円を選択したときのフローティング操作より下に置く。
+  await draw(200,205,275,240)
   await key('Escape')
   await click(120,90)
   await page.keyboard.down('Shift')
-  await click(230,180)
+  await click(230,225)
   await page.keyboard.up('Shift')
   await page.selectOption('#basis','last')
   await op('x0')
-  const [ellipse,rect]=await page.evaluate(()=>objects())
+  const chosenShapes=await page.evaluate(()=>objects())
+  assert.deepEqual(chosenShapes.map(i=>i.kind),['O','R'])
+  const [ellipse,rect]=chosenShapes
   assert.ok(Math.abs(ellipse.x+60-Math.sqrt(2000)-rect.x)<1e-6)
   await key('Escape')
   const edges=await page.evaluate(()=>{
     render()
     // 背景とエリア枠を除き、青い輪郭の左端を帯ごとに走査する。
-    return [35,155].map((top,j)=>{
+    return [35,195].map((top,j)=>{
       const pixels=ctx.getImageData(150,top,150,j?60:110).data
       let left=150
       for(let i=0;i<pixels.length;i+=4)
