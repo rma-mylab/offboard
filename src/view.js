@@ -91,6 +91,7 @@ function paint(ctx, items, view, width, height, {
   ctx.lineWidth = margin
   for (const item of items) {
     const { id, type, x, y, w, h, text, ink } = item
+    if (type === 'group') continue
     if (item.kind) {
       const hot = hover && item.kind === 'P' && !item.locked && !item.lock &&
         cut(item.points, turn(item,hover,-1), radiusWorld() + item.format.weight / 2)
