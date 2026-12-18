@@ -24,7 +24,7 @@ for (const area of items.filter(item => item.type === 'area'))
 let width, height, frame, drag, wheelStart, timer
 function render() {
   frame = null
-  paint(ctx, scene().slice().sort((a,b)=>isArea(b)-isArea(a)), camera.view, width, height, {
+  paint(ctx, paintOrder(scene()), camera.view, width, height, {
     background: byId('background').value, guide: byId('guide').value,
     selected, hover, moving: !!(drag || wheelStart)
   })

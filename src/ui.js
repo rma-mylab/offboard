@@ -152,7 +152,7 @@ for (const action of ['undo', 'redo']) {
 
 function hitAt(e) {
   const p = worldAt(camera.view, e.offsetX - width / 2, e.offsetY - height / 2)
-  return [...areas(),...items.filter(i=>!isArea(i))].findLast(i => {
+  return paintOrder(items).findLast(i => {
     if(i.type==='group') return false
     const q=turn(i,p,-1)
     return i.kind ? shapeHit(i,q) : q.x>=i.x&&q.x<=i.x+i.w&&q.y>=i.y&&q.y<=i.y+i.h

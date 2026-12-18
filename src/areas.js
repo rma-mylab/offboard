@@ -1,5 +1,18 @@
 const isArea=i=>i?.type==='area'
-const areas=()=>items.filter(isArea)
+// z 順にたどり、未描画の祖先だけを子の直前へ繰り上げる。
+function areaLayers(scene) {
+  const nodes=new Map(scene.filter(isArea).map(a=>[a.id,a]))
+  const order=[]
+  function visit(a) {
+    if(!a||!nodes.delete(a.id)) return
+    visit(nodes.get(a.parentAreaId))
+    order.push(a)
+  }
+  for(const a of nodes.values()) visit(a)
+  return order
+}
+const areas=()=>areaLayers(items)
+const paintOrder=scene=>[...areaLayers(scene),...scene.filter(i=>!isArea(i))]
 const parentKey=i=>isArea(i)?'parentAreaId':'areaId'
 function lineage(i) {
   const path=[]
