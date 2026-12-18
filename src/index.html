@@ -13,7 +13,7 @@
   <div class="brand">
     @@logo@@
     <strong>Offboard</strong>
-    <span class="name">無題のボード</span>
+    <span class="name" id="boardName">無題のボード</span>
   </div>
   <div class="modes" role="group" aria-label="表示モード">
     <button id="editMode" title="編集" aria-label="編集" aria-pressed="true"><svg class="i" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg><span>編集</span></button>
@@ -36,7 +36,9 @@
   <button id="theme" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></svg>ダークテーマ</button>
 </div>
 <div id="files" popover>
-  <button disabled>保存 <small>開発予定</small></button>
+  <button id="openBoard">ボードを開く</button>
+  <button id="saveBoard">ボードをダウンロード</button>
+  <input id="boardFile" type="file" accept=".ofbd" hidden>
   <hr>
   <button id="about">ライセンス</button>
   <small>Offboard · 開発版</small>
@@ -156,7 +158,7 @@
   <span class="divider"></span>
   <span id="activeTool"></span>
   <span id="status" role="status">起動中</span>
-  <span class="saving">開発版・保存機能なし</span>
+  <span class="saving">開発版</span>
   <div class="zoom" role="group" aria-label="ズーム">
     <button id="origin" title="原点" aria-label="原点" class="icon"><svg class="i" viewBox="0 0 24 24"><path d="M12 2v5m0 10v5M2 12h5m10 0h5M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0"/></svg></button>
     <button id="selection" title="選択範囲" aria-label="選択範囲" class="icon"><svg class="i" viewBox="0 0 24 24"><path d="M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5M8 8h8v8H8z"/></svg></button>
