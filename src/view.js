@@ -103,14 +103,21 @@ function paint(ctx, items, view, width, height, {
     ctx.save()
     if(item.angle) rotateCanvas(ctx,item)
     const area = type === 'area'
-    if (!area) {
+    if (area) {
+      ctx.globalAlpha=1-(item.transparency??100)/100
+      ctx.fillStyle=item.fill||'#bfdbfe'
+      ctx.fillRect(x,y,w,h)
+      ctx.globalAlpha=1
+      ctx.lineWidth=item.weight||margin
+      ctx.setLineDash(item.dash==='dash'?[10,6]:item.dash==='dot'?[2,4]:[])
+    } else {
       ctx.fillStyle = '#dbeafe'
       ctx.beginPath()
       ctx.roundRect(x, y, w, h, 14)
       ctx.fill()
     }
-    if (area || (!output && selected?.has(id))) {
-      ctx.strokeStyle = !output && selected?.has(id) ? '#2563eb' : '#aabbd4'
+    if (area && item.weight!==0 || (!output && selected?.has(id))) {
+      ctx.strokeStyle = !output && selected?.has(id) ? '#2563eb' : item.border || '#aabbd4'
       ctx.strokeRect(x, y, w, h)
     }
     if (!simplify) {

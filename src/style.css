@@ -146,3 +146,8 @@ body.focus #floating { display: none }
 #editing input { width: 110px }
 #editing div { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 }
 #editing button { padding: 4px 7px; font-size: 12px }
+#areaPanel label { display:flex; align-items:center; justify-content:space-between; margin:6px 0 }
+#areaPanel input { max-width:65% }
+#areaTree { max-height:60vh; overflow:auto }
+#membership { width:100% }
+#areaTree button { display:flex; overflow:hidden }

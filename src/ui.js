@@ -28,7 +28,8 @@ for (const button of menus) {
     const rect = button.getBoundingClientRect()
     const menuWidth = Math.min(230, innerWidth - 16)
     menu.style.left = Math.max(8, Math.min(rect.right - menuWidth, innerWidth - menuWidth - 8)) + 'px'
-    menu.style.top = rect.bottom + 6 + 'px'
+    if(menu.id==='areaTree') menu.style.bottom=innerHeight-rect.top+6+'px'
+    else menu.style.top = rect.bottom + 6 + 'px'
   })
 }
 window.addEventListener('resize', () => {
@@ -115,7 +116,7 @@ function chooseTool(key) {
   tool = key
   updateTool()
   announce(key === 'E' ? '手書き線のみ対象' : key === 'T' ? 'カードをクリックして編集' :
-    ['V', 'H','R','O','P','E','A','L'].includes(key) ? tools.get(key)[0] : '描画機能は開発予定です')
+    ['V', 'H','R','O','P','E','A','L','F'].includes(key) ? tools.get(key)[0] : '描画機能は開発予定です')
 }
 
 // 作成・挿入・文字編集が確定した時だけ呼ぶ。キャンセルは Esc で処理する。
@@ -151,7 +152,7 @@ for (const action of ['undo', 'redo']) {
 
 function hitAt(e) {
   const p = worldAt(camera.view, e.offsetX - width / 2, e.offsetY - height / 2)
-  return items.findLast(i => {
+  return paintOrder(items).findLast(i => {
     if(i.type==='group') return false
     const q=turn(i,p,-1)
     return i.kind ? shapeHit(i,q) : q.x>=i.x&&q.x<=i.x+i.w&&q.y>=i.y&&q.y<=i.y+i.h
@@ -176,6 +177,7 @@ function updatePanels() {
       '\n' + first.w + ' × ' + first.h + ' px' :
     chosen.length ? chosen.length + ' 件を選択' : '選択なし'
   showEditing()
+  showAreas(single&&first)
   byId('ink').disabled = !chosen.length || fullyLocked(first) || !!first?.kind
   const ink = first?.ink || '#1e40af'
   if (byId('ink').value !== ink) byId('ink').value = ink
@@ -236,8 +238,9 @@ canvas.oncontextmenu = e => {
   const hit = hitAt(e)
   if (!hit || !selected.has(hit.id)) {
     selected.clear()
-    if (hit) selected.add(hit.id)
+    if (hit) selected.add(rootOf(hit).id)
   }
+  membershipMenu(hit)
   positionPopup(contextMenu, e.offsetX, e.offsetY)
   updatePanels()
   refresh()

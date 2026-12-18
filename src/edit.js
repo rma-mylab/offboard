@@ -109,7 +109,7 @@ function follow(i,map) {
   return endpoints(next,points)
 }
 // 同じ編集後の座標で端点を解決し、内側からグループ境界を更新する。
-function commitScene({update=[],remove=[],add=[]}) {
+function commitScene({update=[],remove=[],add=[],preserve=false}) {
   const map=new Map(items.map(i=>[i.id,i]))
   for(const id of remove) map.delete(id)
   for(const i of [...update,...add]) map.set(i.id,i)
@@ -140,6 +140,7 @@ function commitScene({update=[],remove=[],add=[]}) {
     }
     if(before===pending.size) throw Error('Invalid hierarchy')
   }
+  if(!preserve) assignAreas(map)
   return board.edit({
     add:add.map(i=>map.get(i.id)).filter(Boolean),
     remove:items.filter(i=>!map.has(i.id)).map(i=>i.id),
@@ -173,9 +174,11 @@ function selectItems(list) {
 }
 let clipboard=[], motion
 function duplicate(list,x,y) {
-  const copies=list.map((i,j)=>board.create(i.type,{...shiftItem(i,x,y),z:items.at(-1).z+j+1}))
+  const copies=list.map((i,j)=>board.create(i.type,{...shiftItem(i,x,y),z:(items.at(-1)?.z??-1)+j+1}))
   const ids=new Map(list.map((i,j)=>[i.id,copies[j].id]))
   for(const i of copies) {
+    const key=parentKey(i)
+    if(i[key]) i[key]=ids.get(i[key])??i[key]
     if(i.groupId) i.groupId=ids.get(i.groupId)??null
     for(const key of ['start','end']) if(i[key]) {
       const targetId=ids.get(i[key].targetId)
@@ -238,7 +241,7 @@ function arrange(op,list) {
   }
   const index=Number(op[1])
   return movable.flatMap(i=>{
-    const target=mode==='area'?items.find(a=>a.id===i.areaId):ref
+    const target=mode==='area'?items.find(a=>a.id===rootOf(i).areaId):ref
     if(!target||mode==='last'&&i===last) return []
     const delta=anchors(target,k,d)[index]-anchors(box(i),k,d)[index]
     return delta?[transform(i,{[k]:i[k]+delta})]:[]
@@ -301,13 +304,14 @@ function startMotion(e,hit) {
   const spin=endpoint<0&&single&&distance(handle(list[0]),p)*camera.view.zoom<9
   // エリア上ではクリック確定まで選択を保留し、ドラッグは範囲選択にする。
   const area=!spin&&hit?.type==='area'?hit:null
+  const grip=area&&areaGrip(area,p)
   if(area) hit=null
   const toggle=e.shiftKey&&hit&&selected.has(hit.id)
   if(!spin) {
     if(!e.shiftKey&&(!hit||!selected.has(hit.id))) selected.clear()
     if(hit) selected.add(hit.id)
   }
-  motion={id:e.pointerId,p,hit,area,spin,endpoint,toggle,shift:e.shiftKey,copy:e.ctrlKey&&endpoint<0,base:new Set(selected),list:objects().filter(i=>!motionLocked(i))}
+  motion={id:e.pointerId,p,hit,area,grip,spin,endpoint,toggle,shift:e.shiftKey,copy:e.ctrlKey&&endpoint<0,base:new Set(selected),list:objects().filter(i=>!motionLocked(i))}
   canvas.setPointerCapture(e.pointerId)
   refresh()
 }
@@ -316,7 +320,11 @@ function moveMotion(e) {
   if(!m.active&&distance(m.p,p)*camera.view.zoom<3) return
   m.active=true
   let x=p.x-m.p.x,y=p.y-m.p.y
-  if(m.endpoint>=0) {
+  if(m.grip) {
+    selectItems([m.area])
+    m.copy=false
+    m.update=areaChanges(m,x,y)
+  } else if(m.endpoint>=0) {
     const i=m.list[0],points=i.points.map(q=>turn(i,q))
     const {point,ref}=snap(p)
     points[m.endpoint]=point
@@ -352,9 +360,10 @@ function stopMotion(cancel) {
   } else if(!cancel&&!m.active&&m.toggle) selected.delete(m.hit.id)
   else if(!cancel&&!m.active&&m.hit&&!m.spin&&!m.shift) selectItems([m.hit])
   if(!cancel&&m.update?.length) {
-    if(m.copy&&!m.spin) {
+    if(m.grip) commitScene({update:m.update,preserve:true})
+    else if(m.copy&&!m.spin) {
       const add=duplicate(cascade(m.update),0,0)
-      board.edit({add})
+      commitScene({add})
       selectItems(add.filter(i=>!i.groupId))
     } else commitScene({update:cascade(m.update)})
     syncBoard()
@@ -363,7 +372,7 @@ function stopMotion(cancel) {
 }
 function scene() {
   if(!motion?.update) return preview()
-  const update=cascade(motion.update)
+  const update=motion.grip?motion.update:cascade(motion.update)
   if(motion.copy&&!motion.spin) return items.concat(update)
   const changes=new Map([...items,...update].map(i=>[i.id,i]))
   return [...changes.values()].map(i=>follow(i,changes))
@@ -378,6 +387,15 @@ function overlay() {
   ctx.strokeStyle='#2563eb'
   const list=objects()
   for(const i of list) if(i.type==='group') ctx.strokeRect(i.x,i.y,i.w,i.h)
+  if(motion?.update&&!motion.grip) for(const n of motion.update) {
+    const a=destination(n)
+    if(a) {
+      ctx.save()
+      ctx.lineWidth=4/zoom
+      ctx.strokeRect(a.x,a.y,a.w,a.h)
+      ctx.restore()
+    }
+  }
   const dots=hints.slice()
   if(!motion&&list.length===1&&list[0].type==='connector'&&!motionLocked(list[0]))
     dots.push(...list[0].points.map(p=>turn(list[0],p)))
