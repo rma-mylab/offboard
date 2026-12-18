@@ -7,7 +7,7 @@ document.addEventListener('securitypolicyviolation', () => {
 })
 const canvas = document.querySelector('canvas')
 const ctx = canvas.getContext('2d')
-const input = document.querySelector('.editor input')
+const input = document.querySelector('.editor textarea')
 const board = new Board()
 const home = board.create('area', { z: 0, x: -260, y: -150, w: 520, h: 300, text: '議題' })
 const notes = board.create('area', { z: 1, x: 1300, y: 400, w: 600, h: 400, text: '参考資料' })
@@ -149,7 +149,8 @@ canvas.onpointerdown = e => {
   }
   if (tool === 'F' || kinds[tool] || tool === 'E') return beginDrawing(e)
   const hit = hitAt(e)
-  if (tool === 'T' && hit?.type === 'card') return editCard(hit)
+  if (tool === 'T' && writableText(hit)) return editCard(hit)
+  if (tool === 'T' || tool === 'S') return newText(cursorPoint(e),tool==='S')
   if (tool !== 'V') {
     announce('このツールの作成・消去機能は開発予定です')
     return
@@ -187,11 +188,11 @@ canvas.onpointercancel = canvas.onlostpointercapture = e => {
 function commit() {
   const memo=board.get(input.dataset.id)
   if(!memo||fullyLocked(memo)||motion||gesture) return
-  if (input.value !== board.get(input.dataset.id).text) {
-    board.edit({ update: [{ ...board.get(input.dataset.id), text: input.value }] })
-  }
+  if(composing) return
+  applyText(memo)
   syncBoard()
-  if (tool === 'T') completeTool()
+  if (['T','S'].includes(tool)) completeTool()
+  if(memo.type==='sticky') canvas.focus()
   if (body.classList.contains('focus')) {
     canvas.focus()
     body.classList.remove('peek')
@@ -203,9 +204,16 @@ document.addEventListener('compositionstart', () => { composing = true })
 document.addEventListener('compositionend', () => { composing = false })
 input.addEventListener('keydown', event => {
   if (event.isComposing || composing || event.keyCode === 229) return
-  if (event.key === 'Enter') commit()
+  if(event.key==='Tab'&&!event.ctrlKey) {
+    event.preventDefault()
+    indentText(event.shiftKey?-1:1)
+  }
+  if (event.key === 'Enter'&&!event.shiftKey) {
+    event.preventDefault()
+    commit()
+  }
   if (event.key === 'Escape') {
-    input.value = board.get(input.dataset.id).text
+    loadText(board.get(input.dataset.id))
     cancelTool()
     canvas.focus()
     body.classList.remove('peek')

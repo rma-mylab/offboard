@@ -96,6 +96,12 @@ function paint(ctx, items, view, width, height, {
       const hot = hover && item.kind === 'P' && !item.locked && !item.lock &&
         cut(item.points, turn(item,hover,-1), radiusWorld() + item.format.weight / 2)
       drawShape(ctx, item, zoom, !output && selected?.has(id), hot && turn(item,hover,-1))
+      if(text&&!simplify) {
+        ctx.save()
+        rotateCanvas(ctx,item)
+        layoutText(ctx,item,true)
+        ctx.restore()
+      }
       continue
     }
     if (!item.angle && (x + w < left - margin || x > right + margin ||
@@ -111,7 +117,7 @@ function paint(ctx, items, view, width, height, {
       ctx.lineWidth=item.weight||margin
       ctx.setLineDash(item.dash==='dash'?[10,6]:item.dash==='dot'?[2,4]:[])
     } else {
-      ctx.fillStyle = '#dbeafe'
+      ctx.fillStyle = item.type==='sticky'?item.paper:item.type==='text'?'transparent':'#dbeafe'
       ctx.beginPath()
       ctx.roundRect(x, y, w, h, 14)
       ctx.fill()
@@ -120,7 +126,8 @@ function paint(ctx, items, view, width, height, {
       ctx.strokeStyle = !output && selected?.has(id) ? '#2563eb' : item.border || '#aabbd4'
       ctx.strokeRect(x, y, w, h)
     }
-    if (!simplify) {
+    if(!simplify&&item.rich&&text) layoutText(ctx,item,true)
+    else if (!simplify&&(text||type==='card')) {
       ctx.fillStyle = ink || '#1e40af'
       ctx.fillText(text || '最初のメモ', x + w / 2, y + (area ? 26 : h / 2), Math.max(1,w - 32))
     }

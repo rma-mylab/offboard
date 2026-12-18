@@ -115,8 +115,8 @@ function chooseTool(key) {
   if (key !== tool) pinned = false
   tool = key
   updateTool()
-  announce(key === 'E' ? '手書き線のみ対象' : key === 'T' ? 'カードをクリックして編集' :
-    ['V', 'H','R','O','P','E','A','L','F'].includes(key) ? tools.get(key)[0] : '描画機能は開発予定です')
+  announce(key === 'E' ? '手書き線のみ対象' : key === 'T' ? 'クリックで作成・編集' :
+    ['V', 'H','S','R','O','P','E','A','L','F'].includes(key) ? tools.get(key)[0] : '描画機能は開発予定です')
 }
 
 // 作成・挿入・文字編集が確定した時だけ呼ぶ。キャンセルは Esc で処理する。
@@ -139,7 +139,7 @@ function syncBoard() {
   const ids=new Set(items.map(i=>i.id))
   for(const id of selected) if(!ids.has(id)) selected.delete(id)
   const memo = board.get(input.dataset.id)||card
-  input.value = memo.text
+  loadText(memo)
   canvas.setAttribute('aria-label', memo.text || '最初のメモ')
   cancelAnimationFrame(frame)
   render()
@@ -179,11 +179,11 @@ function updatePanels() {
   showEditing()
   showAreas(single&&first)
   byId('ink').disabled = !chosen.length || fullyLocked(first) || !!first?.kind
-  const ink = first?.ink || '#1e40af'
+  const ink = first?.rich?.base.color || first?.ink || '#1e40af'
   if (byId('ink').value !== ink) byId('ink').value = ink
   for (const button of document.querySelectorAll('[data-action]')) {
     const action = button.dataset.action
-    button.disabled = action === 'edit' ? !single || first.type !== 'card' || fullyLocked(first) :
+    button.disabled = action === 'edit' ? !single || !writableText(first) || fullyLocked(first) :
       ['selection', 'clear'].includes(action) && !chosen.length
   }
   floating.hidden = true
@@ -201,10 +201,15 @@ function updatePanels() {
 }
 
 byId('ink').onchange = e => {
-  const update = items.filter(i=>selected.has(i.id)&&!fullyLocked(i)&&!i.kind&&i.lock!=='full').map(i => ({ ...i, ink: e.target.value }))
+  const update = items.filter(i=>selected.has(i.id)&&!fullyLocked(i)&&!i.kind&&i.lock!=='full').map(i=>{
+    const color=e.target.value
+    if(!i.rich) return {...i,ink:color}
+    const base={...i.rich.base,color}
+    const runs=i.rich.runs.map(r=>({...r,style:{...r.style,color}}))
+    return {...i,ink:color,rich:{...i.rich,base,runs}}
+  })
   if (board.edit({ update })) {
-    items = board.snapshot()
-    refresh()
+    syncBoard()
   }
 }
 
@@ -213,7 +218,7 @@ function closeContext() {
 }
 
 function editCard(hit=objects()[0]) {
-  if(hit?.type!=='card'||fullyLocked(hit)) return
+  if(!writableText(hit)||fullyLocked(hit)) return
   selected.clear()
   selected.add(hit.id)
   showEditing()
@@ -230,7 +235,7 @@ canvas.ondblclick = e => {
     selectItems([child])
     refresh()
   }
-  if (tool === 'V' && hitAt(e)?.type === 'card') editCard(hitAt(e))
+  if (tool === 'V' && writableText(child)) editCard(hitAt(e))
 }
 canvas.oncontextmenu = e => {
   e.preventDefault()
@@ -366,6 +371,13 @@ window.addEventListener('keydown', e => {
     cancelTool()
     focusMode(false)
     return
+  }
+  if(e.key==='Tab'&&e.target===canvas&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&tool==='V'&&!motion&&!gesture&&!drag) {
+    const list=objects(), i=list[0]
+    if(list.length===1&&i.type==='sticky'&&!fullyLocked(i)) {
+      e.preventDefault()
+      return newText({x:i.x+i.w+16,y:i.y},true,i)
+    }
   }
   if (editKey(e)) return
   if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return

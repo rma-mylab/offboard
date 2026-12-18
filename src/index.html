@@ -116,8 +116,9 @@
     </section>
     <section id="editing"><h3>オブジェクト編集</h3><select id="basis" aria-label="整列基準"><option value="range">選択範囲</option><option value="last">最後に選択</option><option value="area">所属エリア</option></select></section>
     <section class="editor">
-      <h3>カードの文字編集</h3>
-      <input aria-label="カードの文字" placeholder="文字を入力" maxlength="40" autocomplete="off" spellcheck="false">
+      <h3>文字編集</h3>
+      <textarea aria-label="カードの文字" placeholder="Enter で反映、Shift+Enter で改行" rows="4" maxlength="10000" autocomplete="off" spellcheck="false"></textarea>
+      <fieldset id="rich"><legend>範囲を選択（未選択時は全文）</legend></fieldset>
       <button id="draw" class="primary">反映</button>
     </section>
     <section>
