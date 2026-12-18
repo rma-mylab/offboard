@@ -118,6 +118,10 @@ for (const channel of ['chrome', 'msedge']) {
       await page.reload()
       await t.test('選択・変形・ロックと配置', () => editingTest(page))
       await page.reload()
+      await t.test('画像の取込・編集とUndo', () => imagesTest(page))
+      await page.reload()
+      await t.test('20 MB級画像の共有とメモリ', child => imageMemoryTest(page, child))
+      await page.reload()
       await t.test('パネル・テーマ・選択操作と編集履歴', () => panels(page))
       await t.test('ツールの固定・連続使用・入力保護', () => toolKeys(page))
       await t.test('集中モードと全画面', () => displayModes(page))
@@ -159,6 +163,263 @@ for (const channel of ['chrome', 'msedge']) {
       await browser.close()
     }
   })
+}
+
+async function imagesTest(page) {
+  const makeFixtures = () => {
+    const el = document.createElement('canvas')
+    el.width = 120
+    el.height = 80
+    const ctx = el.getContext('2d')
+    for (const [j, color] of ['#f00','#00f','#0f0','#ff0'].entries()) {
+      ctx.fillStyle = color
+      ctx.fillRect(j % 2 * 60, Math.floor(j / 2) * 40, 60, 40)
+    }
+    return Promise.all(['png', 'jpeg', 'webp'].map(ext => new Promise(resolve =>
+      el.toBlob(blob => resolve(new File([blob], 'image.' + ext, { type: blob.type })), 'image/' + ext))))
+  }
+  const fixtures = await page.evaluateHandle(makeFixtures)
+  const payloads = (await fixtures.evaluate(async files => Promise.all(files.map(async f =>
+    ({ name: f.name, mimeType: f.type, bytes: Array.from(new Uint8Array(await f.arrayBuffer())) })))))
+    .map(({ bytes, ...fields }) => ({ ...fields, buffer: Buffer.from(bytes) }))
+  const canvas = page.locator('canvas')
+  const click = id => page.locator('#' + id).click()
+  const images = () => page.evaluate(() => items.filter(i => i.type === 'image').map(({ asset, ...fields }) =>
+    ({ ...fields, mime: asset.type, size: asset.size })))
+  const count = n => page.waitForFunction(n => !importingImages && items.filter(i => i.type === 'image').length === n, n)
+  const picker = async (button, files) => {
+    const opened = page.waitForEvent('filechooser')
+    await button.click()
+    await (await opened).setFiles(files)
+  }
+  const transfer = (event, handle = fixtures) => canvas.evaluate((el, { event, handle }) => {
+    const data = new DataTransfer()
+    for (const file of handle) data.items.add(file)
+    const options = { bubbles: true, cancelable: true }
+    if (event === 'paste') el.dispatchEvent(new ClipboardEvent('paste', { ...options, clipboardData: data }))
+    else {
+      const r = el.getBoundingClientRect()
+      el.dispatchEvent(new DragEvent('dragover', { ...options, dataTransfer: data, clientX: r.x + 80, clientY: r.y + 80 }))
+      el.dispatchEvent(new DragEvent('drop', { ...options, dataTransfer: data, clientX: r.x + 80, clientY: r.y + 80 }))
+    }
+  }, { event, handle })
+
+  await picker(page.locator('[data-key=I]'), payloads.map(f => ({ ...f, mimeType: 'application/octet-stream' })))
+  await count(3)
+  assert.equal(await page.evaluate(() => tool), 'V')
+  assert.deepEqual((await images()).map(i => i.mime), ['image/png','image/jpeg','image/webp'])
+  await transfer('drop')
+  await count(6)
+  assert.ok(Math.abs((await images())[3].x + 60 - await page.evaluate(() => worldAt(camera.view, 80 - width / 2, 80 - height / 2).x)) < 1)
+  await transfer('paste')
+  await count(9)
+  assert.equal(await page.evaluate(() => new Set(items.filter(i => i.asset).map(i => i.asset)).size), 3)
+  assert.equal(await page.evaluate(() => imageBitmaps.size), 3)
+  await click('undo')
+  await count(6)
+  await click('redo')
+  await count(9)
+
+  // Chromium の OS クリップボード経由では画像が PNG に正規化される。
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  const writePng = () => fixtures.evaluate(async ([png]) => navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]))
+  await writePng()
+  await canvas.focus()
+  await page.keyboard.press('Control+a')
+  await page.keyboard.press('Control+c')
+  await page.keyboard.press('Control+v')
+  await count(18)
+  await click('undo')
+  await count(9)
+  await writePng()
+  await canvas.focus()
+  await page.keyboard.press('Control+v')
+  await count(10)
+  await page.evaluate(() => navigator.clipboard.writeText(''))
+  await click('undo')
+  await count(9)
+
+  const refused = await page.evaluateHandle(async () => {
+    const el = document.createElement('canvas')
+    el.width = 8193
+    el.height = 1
+    const wide = await new Promise(resolve => el.toBlob(resolve))
+    el.width = 4001
+    el.height = 4000
+    const pixels = await new Promise(resolve => el.toBlob(resolve))
+    return [new File([new Uint8Array(20_000_001)], 'too-large.png'),
+      new File([wide], 'too-wide.png'), new File([pixels], 'too-many-pixels.png'),
+      new File(['invalid'], 'fake.webp', { type: 'image/webp' })]
+  })
+  for (const [j, message] of [/20 MB/, /寸法/, /画素数/, /有効な/].entries()) {
+    const file = await refused.evaluateHandle((files, j) => [files[j]], j)
+    await transfer('drop', file)
+    await count(9)
+    assert.match(await page.textContent('#status'), message)
+    await file.dispose()
+  }
+  await refused.dispose()
+  for (const event of ['drop','paste']) {
+    assert.ok(await canvas.evaluate((el, event) => {
+      const data = new DataTransfer()
+      data.setData('text/uri-list', 'https://offboard.invalid/image.png')
+      const options = { bubbles: true, cancelable: true }
+      return !el.dispatchEvent(event === 'paste' ? new ClipboardEvent('paste', { ...options, clipboardData: data }) :
+        new DragEvent('drop', { ...options, dataTransfer: data }))
+    }, event))
+    assert.match(await page.textContent('#status'), /URL/)
+  }
+  await click('undo')
+  await click('undo')
+  await click('undo')
+  await count(0)
+  assert.equal(await page.evaluate(() => imageBitmaps.size), 0)
+  await picker(page.locator('[data-key=I]'), [payloads[0]])
+  await count(1)
+  await page.waitForFunction(() => imageBitmaps.size === 1)
+  const state = async () => (await images())[0]
+  const { id } = await state()
+  const sample = (u, v) => canvas.evaluate((el, {u,v,id}) => {
+    const i = board.get(id), point = turn(i, { x: i.x + i.w * u, y: i.y + i.h * v })
+    const dx = width / 2 + (point.x - camera.view.x) * camera.view.zoom
+    const dy = height / 2 + (point.y - camera.view.y) * camera.view.zoom
+    return Array.from(ctx.getImageData(dx * ctx.getTransform().a, dy * ctx.getTransform().d, 1, 1).data)
+  }, {u,v,id})
+  const field = async (selector, value) => {
+    const el = page.locator(selector)
+    await el.fill(String(value))
+    await el.press('Tab')
+  }
+  const red = [255,0,0,255], blue = [0,0,255,255], yellow = [255,255,0,255]
+  assert.deepEqual(await sample(.25,.25), red)
+  await field('#number-w', 180)
+  assert.deepEqual([(await state()).w, (await state()).h], [180,120])
+  await field('#number-angle', 90)
+  assert.equal((await state()).angle, 90)
+  assert.deepEqual(await sample(.25,.25), red)
+  await click('imageFlipX')
+  assert.deepEqual(await sample(.25,.25), blue)
+  await click('imageFlipY')
+  assert.deepEqual(await sample(.25,.25), yellow)
+  await field('#imageOpacity', 0)
+  assert.notDeepEqual(await sample(.25,.25), yellow)
+  await click('undo')
+  assert.deepEqual(await sample(.25,.25), yellow)
+  for (const [index,value] of [[0,50],[1,50]]) await page.locator('[data-crop]').nth(index).fill(String(value))
+  await click('imageCropApply')
+  assert.deepEqual([(await state()).w, (await state()).h, (await state()).crop], [90,60,[50,50,0,0]])
+  assert.deepEqual(await sample(.75,.75), yellow)
+  const cropped = await state()
+  await picker(page.locator('#imageReplace'), [payloads[1]])
+  await page.waitForFunction(() => !importingImages && items.find(i => i.type === 'image').asset.type === 'image/jpeg')
+  assert.equal((await state()).crop, null)
+  assert.equal((await state()).id, id)
+  await click('undo')
+  assert.deepEqual(await state(), cropped)
+  await page.waitForFunction(() => imageBitmaps.size === 1)
+  await click('imageCropReset')
+  assert.deepEqual([(await state()).w, (await state()).h], [180,120])
+  assert.equal((await state()).areaId, await page.evaluate(() => home.id))
+  const at = (u, v) => canvas.evaluate((el, {u,v,id}) => {
+    const r = el.getBoundingClientRect(), i = board.get(id)
+    const p = turn(i, { x: i.x + i.w * u, y: i.y + i.h * v })
+    return { x: r.x + width / 2 + (p.x - camera.view.x) * camera.view.zoom,
+      y: r.y + height / 2 + (p.y - camera.view.y) * camera.view.zoom }
+  }, {u,v,id})
+  const draw = async (p, q) => {
+    await page.mouse.move(p.x,p.y)
+    await page.mouse.down()
+    await page.mouse.move(q.x,q.y)
+    await page.mouse.up()
+  }
+  await draw(await at(1,1), await at(1.25,1.25))
+  const resized = await state()
+  assert.ok(resized.w > 215 && Math.abs(resized.w / resized.h - 1.5) < 1e-10)
+  await click('undo')
+  await page.locator('[data-key=A]').click()
+  const port = await at(.5,0)
+  await draw(port, { x: port.x + 48, y: port.y + 42 })
+  const start = () => page.evaluate(() => items.find(i => i.type === 'connector').start)
+  assert.deepEqual(await start(), { targetId: id, side: 'top' })
+  const center = await at(.5,.5)
+  await page.mouse.click(center.x,center.y)
+  await field('#number-angle', 45)
+  assert.ok(await page.evaluate(id => {
+    const link = items.find(i => i.type === 'connector')
+    const point = ports(board.get(id)).find(p => p.ref.side === 'top').point
+    return distance(link.points[0], point) < 1e-10
+  }, id))
+  await page.locator('[data-op=position]').click()
+  assert.equal(await page.locator('#imageReplace').isDisabled(), true)
+  assert.equal(await page.locator('#imageOpacity').isEnabled(), true)
+  await page.locator('[data-op=full]').click()
+  assert.equal(await page.locator('#imageOpacity').isDisabled(), true)
+  assert.equal(await page.locator('#imageFlipY').isDisabled(), true)
+  await fixtures.dispose()
+}
+
+async function imageMemoryTest(page, t) {
+  const canvas = page.locator('canvas')
+  const cdp = await page.context().newCDPSession(page)
+  const heap = async () => {
+    await cdp.send('HeapProfiler.collectGarbage')
+    const { usedSize, backingStorageSize } = await cdp.send('Runtime.getHeapUsage')
+    return { usedSize, backingStorageSize }
+  }
+  const fixture = await page.evaluateHandle(async () => {
+    const el = document.createElement('canvas')
+    el.width = 2440
+    el.height = 2300
+    const ctx = el.getContext('2d'), pixels = ctx.createImageData(el.width, el.height)
+    let n = 123456789
+    for (let j = 0; j < pixels.data.length; j += 4) {
+      n ^= n << 13
+      n ^= n >>> 17
+      n ^= n << 5
+      pixels.data[j] = n & 255
+      pixels.data[j + 1] = (n >>> 8) & 255
+      pixels.data[j + 2] = (n >>> 16) & 255
+      pixels.data[j + 3] = 255
+    }
+    ctx.putImageData(pixels, 0, 0)
+    return new File([await new Promise(resolve => el.toBlob(resolve))], 'large.png', { type: 'image/png' })
+  })
+  const bytes = await fixture.evaluate(f => f.size)
+  assert.ok(bytes > 16_000_000 && bytes <= 20_000_000, '20 MB級の実PNG')
+  const measure = async n => {
+    await page.waitForFunction(n => !importingImages && items.filter(i => i.asset).length === n && imageBitmaps.size === 1, n)
+    return { ...(await heap()), ...(await page.evaluate(() => {
+      const unique = new Set(items.filter(i => i.asset).map(i => i.asset))
+      return {
+        blobs: unique.size,
+        blobBytes: [...unique].reduce((sum, asset) => sum + asset.size, 0),
+        decodedRgbaEstimate: [...imageBitmaps.values()].reduce((sum,b) => sum + b.width * b.height * 4, 0)
+      }
+    })) }
+  }
+  const paste = times => canvas.evaluate((el, { fixture, times }) => {
+    const data = new DataTransfer()
+    for (let i = 0; i < times; i++) data.items.add(fixture)
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, cancelable: true, bubbles: true }))
+  }, { fixture, times })
+  const baseline = await heap()
+  await paste(1)
+  const single = await measure(1)
+  await paste(8)
+  const repeated = await measure(9)
+  assert.equal(single.blobs, 1)
+  assert.equal(repeated.blobs, 1)
+  assert.equal(repeated.blobBytes, bytes)
+  assert.equal(repeated.decodedRgbaEstimate, 2440 * 2300 * 4)
+  await page.locator('#undo').click()
+  await page.locator('#undo').click()
+  assert.equal(await page.evaluate(() => imageBitmaps.size), 0)
+  await page.locator('#redo').click()
+  const restored = await measure(1)
+  assert.equal(restored.blobBytes, bytes)
+  await fixture.dispose()
+  t.diagnostic(JSON.stringify({ baseline, single, repeated, restored }))
+  await cdp.detach()
 }
 
 async function navigation(page) {
