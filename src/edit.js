@@ -34,6 +34,7 @@ function transform(i,fields) {
       y:n.y+(p.y-i.y)*n.h/(i.h||1)
     }))
   }
+  if(i.type==='sticky'&&(n.w!==i.w||n.h!==i.h)) return growSticky(n)
   return n
 }
 const shiftItem=(i,x,y)=>transform(i,{x:i.x+x,y:i.y+y})
@@ -300,7 +301,8 @@ function startMotion(e,hit) {
   if(hit&&!selected.has(hit.id)&&!e.altKey) hit=rootOf(hit)
   const single=list.length===1&&!motionLocked(list[0])&&list[0]
   const endpoint=single?.type==='connector'?single.points.findIndex(q=>distance(turn(single,q),p)*camera.view.zoom<9):-1
-  if(endpoint>=0) hit=single
+  const sizing=single?.type==='sticky'&&distance(stickyGrip(single),p)*camera.view.zoom<10
+  if(endpoint>=0||sizing) hit=single
   const spin=endpoint<0&&single&&distance(handle(list[0]),p)*camera.view.zoom<9
   // エリア上ではクリック確定まで選択を保留し、ドラッグは範囲選択にする。
   const area=!spin&&hit?.type==='area'?hit:null
@@ -311,7 +313,7 @@ function startMotion(e,hit) {
     if(!e.shiftKey&&(!hit||!selected.has(hit.id))) selected.clear()
     if(hit) selected.add(hit.id)
   }
-  motion={id:e.pointerId,p,hit,area,grip,spin,endpoint,toggle,shift:e.shiftKey,copy:e.ctrlKey&&endpoint<0,base:new Set(selected),list:objects().filter(i=>!motionLocked(i))}
+  motion={id:e.pointerId,p,hit,area,grip,sizing,spin,endpoint,toggle,shift:e.shiftKey,copy:e.ctrlKey&&endpoint<0,base:new Set(selected),list:objects().filter(i=>!motionLocked(i))}
   canvas.setPointerCapture(e.pointerId)
   refresh()
 }
@@ -320,7 +322,14 @@ function moveMotion(e) {
   if(!m.active&&distance(m.p,p)*camera.view.zoom<3) return
   m.active=true
   let x=p.x-m.p.x,y=p.y-m.p.y
-  if(m.grip) {
+  if(m.sizing) {
+    m.copy=false
+    const i=m.list[0],q=turn(i,p,-1)
+    const w=Math.max(40,q.x-i.x),h=Math.max(40,q.y-i.y)
+    const n=growSticky({...i,w,h})
+    const c=turn(i,centerOf(n))
+    m.update=[{...n,x:c.x-w/2,y:c.y-n.h/2}]
+  } else if(m.grip) {
     selectItems([m.area])
     m.copy=false
     m.update=areaChanges(m,x,y)
@@ -397,6 +406,8 @@ function overlay() {
     }
   }
   const dots=hints.slice()
+  if(!motion&&list.length===1&&list[0].type==='sticky'&&!motionLocked(list[0]))
+    dots.push(stickyGrip(list[0]))
   if(!motion&&list.length===1&&list[0].type==='connector'&&!motionLocked(list[0]))
     dots.push(...list[0].points.map(p=>turn(list[0],p)))
   for(const p of dots) {
@@ -490,12 +501,12 @@ function showEditing() {
     if(document.activeElement!==field) field.value=list.length===1?Number((i[key]||0).toFixed(4)):''
   }
   if(list.length===1&&(i.lock||inherited(i))) byId('summary').textContent+=fullyLocked(i)?' 完全ロック':' 位置ロック'
-  const memo=list.find(o=>o.type==='card')||items.find(o=>o.type==='card')
+  const memo=list.find(writableText)||items.find(o=>o.type==='card')
   if(input.dataset.id!==memo?.id) {
     input.dataset.id=memo?.id||''
-    input.value=memo?.text||''
+    loadText(memo)
   }
-  input.disabled=byId('draw').disabled=!memo||fullyLocked(memo)
+  byId('rich').disabled=input.disabled=byId('draw').disabled=!memo||fullyLocked(memo)
 }
 function editKey(e) {
   if(e.altKey||e.metaKey||motion||drag||gesture) return false

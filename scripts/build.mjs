@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto'
 import { readFile, mkdir, writeFile } from 'node:fs/promises'
 
 const root = new URL('../', import.meta.url)
-const inputs = ['src/index.html', 'src/style.css', 'src/board.js', 'src/view.js', 'src/drawing.js', 'src/edit.js', 'src/areas.js', 'src/app.js', 'src/ui.js', 'src/logo.svg', 'LICENSE']
-const [template, css, model, view, drawing, editing, areas, app, ui, logo, license] = await Promise.all(inputs.map(async path =>
+const inputs = ['src/index.html', 'src/style.css', 'src/board.js', 'src/view.js', 'src/drawing.js', 'src/edit.js', 'src/areas.js', 'src/app.js', 'src/ui.js', 'src/rich.js', 'src/logo.svg', 'LICENSE']
+const [template, css, model, view, drawing, editing, areas, app, ui, rich, logo, license] = await Promise.all(inputs.map(async path =>
   (await readFile(new URL(path, root), 'utf8')).replace(/\r\n?/g, '\n')
 ))
-const js = model + '\n;\n' + view + '\n;\n' + drawing + '\n;\n' + editing + '\n;\n' + areas + '\n;\n' + app + '\n;\n' + ui
+const js = model + '\n;\n' + view + '\n;\n' + drawing + '\n;\n' + editing + '\n;\n' + areas + '\n;\n' + app + '\n;\n' + rich + '\n;\n' + ui
 const hash = text => createHash('sha256').update(text).digest('base64')
 if (/<\/script/i.test(js) || /<\/style/i.test(css)) throw Error('Unsafe inline closing tag')
 const fields = {
