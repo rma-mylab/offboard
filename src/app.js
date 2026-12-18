@@ -24,7 +24,7 @@ for (const area of items.filter(item => item.type === 'area'))
 let width, height, frame, drag, wheelStart, timer
 function render() {
   frame = null
-  paint(ctx, scene(), camera.view, width, height, {
+  paint(ctx, scene().slice().sort((a,b)=>isArea(b)-isArea(a)), camera.view, width, height, {
     background: byId('background').value, guide: byId('guide').value,
     selected, hover, moving: !!(drag || wheelStart)
   })
@@ -147,7 +147,7 @@ canvas.onpointerdown = e => {
     canvas.classList.add('drag')
     return
   }
-  if (kinds[tool] || tool === 'E') return beginDrawing(e)
+  if (tool === 'F' || kinds[tool] || tool === 'E') return beginDrawing(e)
   const hit = hitAt(e)
   if (tool === 'T' && hit?.type === 'card') return editCard(hit)
   if (tool !== 'V') {

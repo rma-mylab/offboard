@@ -58,6 +58,7 @@
     <button data-action="clear">解除</button>
   </div>
   <div id="context" class="popup" role="group" aria-label="右クリックメニュー" hidden>
+    <select id="membership" aria-label="所属・親エリア"></select>
     <button data-action="edit">文字を編集</button>
     <button data-action="selection">選択範囲を表示</button>
     <button data-action="all">全体を表示</button>
@@ -102,6 +103,17 @@
         <label>消去ロック<input id="lockPen" type="checkbox"></label>
       </div>
     </section>
+    <section id="areaPanel" hidden>
+      <h3>エリア</h3>
+      <label>見出し<input data-area="text"></label>
+      <label>背景<input type="color" data-area="fill" value="#bfdbfe"></label>
+      <label>透明度<input type="range" data-area="transparency" value="100"></label>
+      <label>枠色<input type="color" data-area="border" value="#aabbd4"></label>
+      <label>太さ<input type="range" data-area="weight" min="0" max="12" value="2"></label>
+      <label>枠線<select data-area="dash"><option value="solid">実線</option><option value="dash">破線</option><option value="dot">点線</option></select></label>
+      <button id="freeze"></button><button id="clone">内部ごと複製</button>
+      <button id="drop">エリアのみ削除</button><button id="purge">内部ごと削除…</button>
+    </section>
     <section id="editing"><h3>オブジェクト編集</h3><select id="basis" aria-label="整列基準"><option value="range">選択範囲</option><option value="last">最後に選択</option><option value="area">所属エリア</option></select></section>
     <section class="editor">
       <h3>カードの文字編集</h3>
@@ -120,6 +132,7 @@
   </div>
 </aside>
 <nav aria-label="表示操作">
+  <button popovertarget="areaTree">階層</button><div popover id="areaTree"></div>
   <select id="area" aria-label="エリア移動"><option value="">エリア移動</option></select>
   <button id="back" title="前の表示に戻る" aria-label="前の表示に戻る" class="icon"><svg class="i" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
   <button id="next" title="次の表示に進む" aria-label="次の表示に進む" class="icon"><svg class="i" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>

@@ -158,8 +158,10 @@ function beginDrawing(e) {
   const p=cursorPoint(e)
   selected.clear()
   canvas.setPointerCapture(e.pointerId)
-  const draft=tool==='E'?null:board.create('drawing',{kind:byId('kind').value,format:{...preset},
-    points:[p],z:items.at(-1).z+1,...bounds([p])})
+  const draft=tool==='E'?null:tool==='F'?
+    board.create('area',{text:'エリア '+(areas().length+1),points:[p],z:(items.at(-1)?.z??-1)+1,...bounds([p])}):
+    board.create('drawing',{kind:byId('kind').value,format:{...preset},
+    points:[p],z:(items.at(-1)?.z??-1)+1,...bounds([p])})
   if(draft&&['L','A','both'].includes(draft.kind)) {
     const {point,ref}=snap(p)
     Object.assign(draft,{type:'connector',start:ref,points:[point]},bounds([point]))
@@ -197,7 +199,12 @@ function finishDrawing(cancel) {
   gesture=null
   canvas.releasePointerCapture(id)
   if(!cancel&&draft&&(draft.kind==='P'||draft.w+draft.h>0)) {
-    board.edit({add:[draft]})
+    if(isArea(draft)) {
+      delete draft.points
+      if(Math.min(draft.w,draft.h)<48) return refresh()
+      draft.parentAreaId=movedParent(draft,draft)
+    }
+    commitScene({add:[draft]})
     if(tool!=='P') selected.add(draft.id)
     completeTool()
   } else if(!cancel&&changes.size) {
