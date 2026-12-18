@@ -151,6 +151,7 @@ canvas.onpointerdown = e => {
   const hit = hitAt(e)
   if (tool === 'T' && writableText(hit)) return editCard(hit)
   if (tool === 'T' || tool === 'S') return newText(cursorPoint(e),tool==='S')
+  if (tool === 'I') return chooseImages(null, cursorPoint(e))
   if (tool !== 'V') {
     announce('このツールの作成・消去機能は開発予定です')
     return

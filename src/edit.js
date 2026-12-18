@@ -18,7 +18,7 @@ function box(i) {
   if(vertices[i.kind]) return bounds(vertices[i.kind].map(([u,v])=>turn(i,{x:x+u*w,y:y+v*h})))
   // 楕円の投影幅、または角丸矩形の内側の矩形と半径から外接矩形を求める。
   const c=Math.abs(Math.cos(radians(i))),s=Math.abs(Math.sin(radians(i)))
-  const radius=Math.min(w/2,h/2,i.format?.radius??14)
+  const radius=i.type==='image'?0:Math.min(w/2,h/2,i.format?.radius??14)
   const extent=(a,b)=>i.kind==='O'?Math.hypot(a*c,b*s):
     (a-2*radius)*c+(b-2*radius)*s+2*radius
   const width=extent(w,h),height=extent(h,w)
@@ -26,6 +26,11 @@ function box(i) {
 }
 function transform(i,fields) {
   const n={...i,...fields}
+  if(i.type==='image' && (n.w!==i.w || n.h!==i.h)) {
+    const scale=n.w===i.w?n.h/i.h:n.h===i.h?n.w/i.w:Math.min(n.w/i.w,n.h/i.h)
+    n.w=i.w*scale
+    n.h=i.h*scale
+  }
   if(i.points) {
     if(!i.w&&linear(i.kind)) n.w=0
     if(!i.h&&linear(i.kind)) n.h=0
@@ -83,7 +88,7 @@ let hints=[]
 function snap(p) {
   hints=[]
   let best=12,result={point:p,ref:null}
-  for(const i of items) if(i.kind&&!linear(i.kind)) {
+  for(const i of items) if(i.type==='image'||i.kind&&!linear(i.kind)) {
     for(const port of ports(i)) {
       const d=distance(port.point,p)*camera.view.zoom
       if(d<36) hints.push(port.point)
@@ -274,6 +279,10 @@ function command(op,fields) {
   else if(op==='clear') selected.clear()
   else if(op==='paste'||op==='duplicate') {
     add=duplicate(op==='paste'?clipboard:expand(list),20,20)
+    if(op==='paste') {
+      try { imageBudget(new Set([...items,...add].map(i=>i.asset).filter(Boolean))) }
+      catch(error) { return announce(error.message) }
+    }
     if(add.length) selectItems(add.filter(i=>!i.groupId))
   } else if(['cut','copy','delete'].includes(op)) {
     const allowed=expand(list.filter(i=>!inherited(i)&&i.lock!=='full'&&(i.type!=='group'||!motionLocked(i))))
@@ -296,12 +305,14 @@ function handle(i) {
   const b=box(i)
   return {x:b.x+b.w/2,y:b.y+b.h+18/camera.view.zoom}
 }
+const imageGrip=i=>turn(i,{x:i.x+i.w,y:i.y+i.h})
 function startMotion(e,hit) {
   const p=cursorPoint(e), list=objects()
   if(hit&&!selected.has(hit.id)&&!e.altKey) hit=rootOf(hit)
   const single=list.length===1&&!motionLocked(list[0])&&list[0]
   const endpoint=single?.type==='connector'?single.points.findIndex(q=>distance(turn(single,q),p)*camera.view.zoom<9):-1
-  const sizing=single?.type==='sticky'&&distance(stickyGrip(single),p)*camera.view.zoom<10
+  const sizing=(single?.type==='sticky'&&distance(stickyGrip(single),p)*camera.view.zoom<10 ||
+    single?.type==='image'&&distance(imageGrip(single),p)*camera.view.zoom<10)
   if(endpoint>=0||sizing) hit=single
   const spin=endpoint<0&&single&&distance(handle(list[0]),p)*camera.view.zoom<9
   // エリア上ではクリック確定まで選択を保留し、ドラッグは範囲選択にする。
@@ -325,10 +336,13 @@ function moveMotion(e) {
   if(m.sizing) {
     m.copy=false
     const i=m.list[0],q=turn(i,p,-1)
-    const w=Math.max(40,q.x-i.x),h=Math.max(40,q.y-i.y)
-    const n=growSticky({...i,w,h})
+    let n
+    if(i.type==='image') {
+      const scale=Math.max(1/Math.max(i.w,i.h),((q.x-i.x)*i.w+(q.y-i.y)*i.h)/(i.w*i.w+i.h*i.h))
+      n={...i,w:i.w*scale,h:i.h*scale}
+    } else n=growSticky({...i,w:Math.max(40,q.x-i.x),h:Math.max(40,q.y-i.y)})
     const c=turn(i,centerOf(n))
-    m.update=[{...n,x:c.x-w/2,y:c.y-n.h/2}]
+    m.update=[{...n,x:c.x-n.w/2,y:c.y-n.h/2}]
   } else if(m.grip) {
     selectItems([m.area])
     m.copy=false
@@ -408,6 +422,8 @@ function overlay() {
   const dots=hints.slice()
   if(!motion&&list.length===1&&list[0].type==='sticky'&&!motionLocked(list[0]))
     dots.push(stickyGrip(list[0]))
+  if(!motion&&list.length===1&&list[0].type==='image'&&!motionLocked(list[0]))
+    dots.push(imageGrip(list[0]))
   if(!motion&&list.length===1&&list[0].type==='connector'&&!motionLocked(list[0]))
     dots.push(...list[0].points.map(p=>turn(list[0],p)))
   for(const p of dots) {
@@ -513,6 +529,7 @@ function editKey(e) {
   const op=e.ctrlKey?({g:e.shiftKey?'ungroup':'group',a:'all',c:'copy',x:'cut',v:'paste',d:'duplicate',z:e.shiftKey?'redo':'undo',y:'redo'})[e.key.toLowerCase()]:
     e.key.startsWith('Arrow')?e.key:e.key==='Delete'?'delete':null
   if(!op||tool!=='V'&&!['undo','redo'].includes(op)) return false
+  if(['copy','cut','paste'].includes(op)) return false
   e.preventDefault()
   if(['undo','redo'].includes(op)) byId(op).click()
   else command(op)

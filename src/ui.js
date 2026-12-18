@@ -9,6 +9,7 @@ const tools = new Map([
   ['A', ['矢印', 'M4 20L20 4M9 4h11v11']],
   ['T', ['テキスト', 'M5 7V4h14v3M12 4v16m-4 0h8']],
   ['S', ['付箋', 'M4 4h16v11l-5 5H4zM15 20v-5h5']],
+  ['I', ['画像取込', 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 5M16 9h1']],
   ['P', ['ペン', 'M4 16L17 3l4 4L8 20l-5 1zM14 6l4 4']],
   ['E', ['消しゴム', 'M3 15L15 3l6 6-11 11H8zM8 10l7 7M9 20h12']],
   ['F', ['エリア', 'M7 3v18M17 3v18M3 7h18M3 17h18']]
@@ -116,7 +117,8 @@ function chooseTool(key) {
   tool = key
   updateTool()
   announce(key === 'E' ? '手書き線のみ対象' : key === 'T' ? 'クリックで作成・編集' :
-    ['V', 'H','S','R','O','P','E','A','L','F'].includes(key) ? tools.get(key)[0] : '描画機能は開発予定です')
+    ['V', 'H','S','R','O','P','E','A','L','F','I'].includes(key) ? tools.get(key)[0] : '描画機能は開発予定です')
+  if (key === 'I') chooseImages()
 }
 
 // 作成・挿入・文字編集が確定した時だけ呼ぶ。キャンセルは Esc で処理する。
@@ -136,6 +138,7 @@ pin.onclick = () => {
 
 function syncBoard() {
   items = board.snapshot()
+  syncImageBitmaps()
   const ids=new Set(items.map(i=>i.id))
   for(const id of selected) if(!ids.has(id)) selected.delete(id)
   const memo = board.get(input.dataset.id)||card
@@ -173,12 +176,13 @@ function updatePanels() {
   const first = chosen[0]
   const single = chosen.length === 1
   byId('summary').textContent = single ?
-    (first.type === 'area' ? 'エリア · ' + first.text : first.name || kinds[first.kind] || 'カード') +
+    (first.type === 'area' ? 'エリア · ' + first.text : first.name || kinds[first.kind] || (first.type === 'image' ? '画像' : 'カード')) +
       '\n' + first.w + ' × ' + first.h + ' px' :
     chosen.length ? chosen.length + ' 件を選択' : '選択なし'
   showEditing()
+  showImageEditing(single && first)
   showAreas(single&&first)
-  byId('ink').disabled = !chosen.length || fullyLocked(first) || !!first?.kind
+  byId('ink').disabled = !chosen.some(i => i.type !== 'image' && !fullyLocked(i) && !i.kind)
   const ink = first?.rich?.base.color || first?.ink || '#1e40af'
   if (byId('ink').value !== ink) byId('ink').value = ink
   for (const button of document.querySelectorAll('[data-action]')) {
@@ -201,7 +205,7 @@ function updatePanels() {
 }
 
 byId('ink').onchange = e => {
-  const update = items.filter(i=>selected.has(i.id)&&!fullyLocked(i)&&!i.kind&&i.lock!=='full').map(i=>{
+  const update = items.filter(i=>selected.has(i.id)&&i.type!=='image'&&!fullyLocked(i)&&!i.kind).map(i=>{
     const color=e.target.value
     if(!i.rich) return {...i,ink:color}
     const base={...i.rich.base,color}
@@ -394,6 +398,7 @@ window.addEventListener('keydown', e => {
 
 setupEditing()
 setupDrawing()
+setupImages()
 updateTool()
 new ResizeObserver(resize).observe(canvas)
 resize()

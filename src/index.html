@@ -49,6 +49,7 @@
   <h2>描画ツール</h2>
   <div id="palette" role="group" aria-label="ツール選択"></div>
   <button id="pin" aria-pressed="false" title="現在のツールを固定">固定</button>
+  <input id="imageFiles" type="file" hidden>
 </aside>
 <main>
   <canvas tabindex="0" aria-label="ボードの描画領域"></canvas>
@@ -115,6 +116,21 @@
       <button id="drop">エリアのみ削除</button><button id="purge">内部ごと削除…</button>
     </section>
     <section id="editing"><h3>オブジェクト編集</h3><select id="basis" aria-label="整列基準"><option value="range">選択範囲</option><option value="last">最後に選択</option><option value="area">所属エリア</option></select></section>
+    <section id="imageEdit" hidden>
+      <h3>画像編集</h3>
+      <button id="imageReplace">画像を差し替え</button>
+      <button id="imageFlipX" aria-pressed="false">左右反転</button>
+      <button id="imageFlipY" aria-pressed="false">上下反転</button>
+      <label>画像の不透明度 (%) <input id="imageOpacity" type="number" min="0" max="100" step="any"></label>
+      <fieldset><legend>元画像の端から切り抜く割合 (%)</legend>
+        <label>左 <input type="number" min="0" max="99" step="any" data-crop></label>
+        <label>上 <input type="number" min="0" max="99" step="any" data-crop></label>
+        <label>右 <input type="number" min="0" max="99" step="any" data-crop></label>
+        <label>下 <input type="number" min="0" max="99" step="any" data-crop></label>
+        <button id="imageCropApply">切抜きを適用</button>
+        <button id="imageCropReset">切抜きを解除</button>
+      </fieldset>
+    </section>
     <section class="editor">
       <h3>文字編集</h3>
       <textarea aria-label="カードの文字" placeholder="Enter で反映、Shift+Enter で改行" rows="4" maxlength="10000" autocomplete="off" spellcheck="false"></textarea>

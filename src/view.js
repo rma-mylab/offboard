@@ -104,12 +104,14 @@ function paint(ctx, items, view, width, height, {
       }
       continue
     }
-    if (!item.angle && (x + w < left - margin || x > right + margin ||
-        y + h < top - margin || y > bottom + margin)) continue
+    const rect = type === 'image' ? box(item) : item
+    if ((!item.angle || type === 'image') && (rect.x + rect.w < left - margin || rect.x > right + margin ||
+        rect.y + rect.h < top - margin || rect.y > bottom + margin)) continue
     ctx.save()
     if(item.angle) rotateCanvas(ctx,item)
     const area = type === 'area'
-    if (area) {
+    if (type === 'image') drawImageItem(ctx, item)
+    else if (area) {
       ctx.globalAlpha=1-(item.transparency??100)/100
       ctx.fillStyle=item.fill||'#bfdbfe'
       ctx.fillRect(x,y,w,h)
