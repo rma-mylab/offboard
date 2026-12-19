@@ -53,26 +53,27 @@ class Camera {
   }
 }
 
-function drawGuides(ctx, guide, left, top, width, height, zoom) {
+function drawGuides(ctx, guide, left, top, width, height, zoom, guideScale) {
   if (guide === 'none') return
   let gap = 32 * zoom
-  while (gap < 16) gap *= 4
-  while (gap > 128) gap /= 4
+  while (gap < 16 * guideScale) gap *= 4
+  while (gap > 128 * guideScale) gap /= 4
   const x0 = (-left * zoom % gap + gap) % gap
   const y0 = (-top * zoom % gap + gap) % gap
   ctx.fillStyle = '#8496b5'
   if (guide === 'dots') {
     for (let x = x0; x < width; x += gap)
-      for (let y = y0; y < height; y += gap) ctx.fillRect(x - 1, y - 1, 2, 2)
+      for (let y = y0; y < height; y += gap) ctx.fillRect(x - guideScale, y - guideScale, 2 * guideScale, 2 * guideScale)
   } else {
     ctx.fillStyle = '#b6c5db'
-    for (let x = x0; x < width; x += gap) ctx.fillRect(Math.floor(x), 0, 1, height)
-    for (let y = y0; y < height; y += gap) ctx.fillRect(0, Math.floor(y), width, 1)
+    for (let x = x0; x < width; x += gap) ctx.fillRect(Math.floor(x / guideScale) * guideScale, 0, guideScale, height)
+    for (let y = y0; y < height; y += gap) ctx.fillRect(0, Math.floor(y / guideScale) * guideScale, width, guideScale)
   }
 }
 
 function paint(ctx, items, view, width, height, {
-  background = '#ffffff', guide = 'none', selected, hover, editingText, moving = false, output = false
+  background = '#ffffff', guide = 'none', guideScale = 1, areaBorders = true, areaHeadings = true,
+  selected, hover, editingText, moving = false, output = false
 } = {}) {
   const { zoom } = view
   const { x: left, y: top } = worldAt(view, -width / 2, -height / 2)
@@ -80,9 +81,11 @@ function paint(ctx, items, view, width, height, {
   const margin = 2 / zoom
   const simplify = moving && !output && zoom < .12
   ctx.save()
-  ctx.fillStyle = background
-  ctx.fillRect(0, 0, width, height)
-  drawGuides(ctx, guide, left, top, width, height, zoom)
+  if (background) {
+    ctx.fillStyle = background
+    ctx.fillRect(0, 0, width, height)
+  }
+  drawGuides(ctx, guide, left, top, width, height, zoom, guideScale)
   ctx.scale(zoom, zoom)
   ctx.translate(-left, -top)
   ctx.textBaseline = 'middle'
@@ -125,11 +128,11 @@ function paint(ctx, items, view, width, height, {
       ctx.roundRect(x, y, w, h, 14)
       ctx.fill()
     }
-    if (area && item.weight!==0 || (!output && selected?.has(id))) {
+    if (area && areaBorders && item.weight!==0 || (!output && selected?.has(id))) {
       ctx.strokeStyle = !output && selected?.has(id) ? '#2563eb' : item.border || '#aabbd4'
       ctx.strokeRect(x, y, w, h)
     }
-    if(showText) {
+    if(showText&&(!area||areaHeadings)) {
       if(item.rich&&text) layoutText(ctx,item,true)
       else if(text||type==='card') {
         ctx.fillStyle = ink || '#1e40af'

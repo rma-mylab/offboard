@@ -306,7 +306,9 @@ for (const channel of ['chrome', 'msedge']) {
       const context = await browser.newContext({ offline: true, serviceWorkers: 'block' })
       const events = []
       context.on('request', request => {
-        if (request.url() !== url || request.resourceType() !== 'document') events.push(request.url())
+        const target = request.url()
+        if (/^(?:edge|chrome):\/\//.test(target)) return // ダウンロード一覧などのブラウザ内蔵画面。
+        if (target !== url || request.resourceType() !== 'document') events.push(target)
       })
       await context.addInitScript(() => {
         window.violations = []
@@ -321,7 +323,7 @@ for (const channel of ['chrome', 'msedge']) {
       await page.getByText('起動完了', { exact: true }).waitFor()
       assert.equal(await page.locator('header .brand svg').isVisible(), true)
       assert.equal(await page.locator('body').evaluate(el => getComputedStyle(el).display), 'grid')
-      const canvas = page.locator('canvas')
+      const canvas = page.locator('main > canvas')
       const pixels = () => canvas.evaluate(el => el.toDataURL())
       const initial = await pixels()
       const input = page.getByRole('textbox', { name: 'カードの文字' })
@@ -404,6 +406,8 @@ for (const channel of ['chrome', 'msedge']) {
       })
       await t.test('キャンバス上の文字編集と右ドラッグ', () => directEditingTest(page))
       await page.reload()
+      await t.test('PNGの6範囲・寸法・ZIPと印刷・PDF', () => outputAcceptance(page, channel))
+      await page.reload()
       await t.test('ツールの固定・連続使用・入力保護', () => toolKeys(page))
       await t.test('集中モードと全画面', () => displayModes(page))
       await t.test('共通の画面部品と狭幅メニュー', () => layout(page))
@@ -467,7 +471,7 @@ async function imagesTest(page) {
   const payloads = (await fixtures.evaluate(async files => Promise.all(files.map(async f =>
     ({ name: f.name, mimeType: f.type, bytes: Array.from(new Uint8Array(await f.arrayBuffer())) })))))
     .map(({ bytes, ...fields }) => ({ ...fields, buffer: Buffer.from(bytes) }))
-  const canvas = page.locator('canvas')
+  const canvas = page.locator('main > canvas')
   const click = id => page.locator('#' + id).click()
   const images = () => page.evaluate(() => items.filter(i => i.type === 'image').map(({ asset, ...fields }) =>
     ({ ...fields, mime: asset.type, size: asset.size })))
@@ -645,7 +649,7 @@ async function imagesTest(page) {
 }
 
 async function imageMemoryTest(page, t) {
-  const canvas = page.locator('canvas')
+  const canvas = page.locator('main > canvas')
   const cdp = await page.context().newCDPSession(page)
   const heap = async () => {
     await cdp.send('HeapProfiler.collectGarbage')
@@ -711,7 +715,7 @@ async function imageMemoryTest(page, t) {
 async function navigation(page) {
   const view = () => page.evaluate(() => camera.view)
   const click = id => page.locator('#' + id).click()
-  const box = await page.locator('canvas').boundingBox()
+  const box = await page.locator('main > canvas').boundingBox()
   const x = box.x + box.width / 2, y = box.y + box.height / 2
   const start = await view()
   assert.equal(await page.evaluate(() => board.undo()), true)
@@ -812,7 +816,7 @@ async function rendering(page) {
 }
 
 async function panels(page) {
-  const canvas = page.locator('canvas')
+  const canvas = page.locator('main > canvas')
   const box = await canvas.boundingBox()
   const click = id => page.locator('#' + id).click()
   const x = box.x + box.width / 2, y = box.y + box.height / 2
@@ -876,7 +880,7 @@ async function panels(page) {
 }
 
 async function contextMenuTest(page) {
-  const canvas = page.locator('canvas')
+  const canvas = page.locator('main > canvas')
   const menu = page.getByRole('menu', { name: 'キャンバスの操作' })
   const membership = menu.locator('[data-action=membership]')
   const field = page.locator('#membership')
@@ -1003,7 +1007,7 @@ async function contextMenuTest(page) {
 }
 
 async function selectionPanelTest(page) {
-  const canvas = page.locator('canvas')
+  const canvas = page.locator('main > canvas')
   const editor = page.getByRole('textbox', {name: 'カードの文字'})
   const dimensions = page.locator('#dimensions summary')
   const canvasSettings = page.locator('#canvasSettings summary')
@@ -1079,8 +1083,217 @@ async function selectionPanelTest(page) {
   assert.ok(await page.locator('.panelBody').evaluate(el => el.scrollWidth <= el.clientWidth))
 }
 
+async function outputAcceptance(page, channel) {
+  const boardCanvas = page.locator('main > canvas')
+  const dialog = page.locator('#outputDialog')
+  const scope = page.locator('#outputScope')
+  const preview = page.locator('#outputPreview')
+  const save = page.locator('#confirmOutput')
+  const settle = () => page.waitForFunction(() => outputFrame === null)
+  const dimensions = page.locator('#outputDimensions')
+  const select = async value => {
+    await scope.selectOption(value)
+    await settle()
+  }
+  const open = async id => {
+    await page.locator('#export').click()
+    await page.locator(id).click()
+    await dialog.waitFor()
+    await settle()
+  }
+  const download = async () => {
+    const [file] = await Promise.all([page.waitForEvent('download'), save.click()])
+    return { name: file.suggestedFilename(), bytes: readFileSync(await file.path()) }
+  }
+  const dragRange = async () => {
+    await page.locator('#pickOutputRegion').click()
+    const rect = await boardCanvas.boundingBox()
+    await page.mouse.move(rect.x + 40, rect.y + 50)
+    await page.mouse.down()
+    await page.mouse.move(rect.x + 160, rect.y + 140, {steps: 4})
+    await page.mouse.up()
+    await dialog.waitFor()
+    await settle()
+  }
+  const pngSize = bytes => {
+    assert.deepEqual([...bytes.subarray(0, 8)], [137,80,78,71,13,10,26,10])
+    return [bytes.readUInt32BE(16), bytes.readUInt32BE(20)]
+  }
+  await page.evaluate(async () => {
+    const start = board.get(home.id)
+    const end = board.get(notes.id)
+    const child = board.create('area', {z:3,x:-245,y:-128,w:90,h:64,text:'子エリア',parentAreaId:start.id})
+    const surface = document.createElement('canvas')
+    surface.width = surface.height = 16
+    const paint = surface.getContext('2d')
+    paint.fillStyle = '#712db3'
+    paint.fillRect(0,0,16,16)
+    const asset = await new Promise(resolve => surface.toBlob(resolve,'image/png'))
+    imageBitmaps.set(asset, await decodeImage(asset))
+    const image = board.create('image', {z:4,x:-228,y:-95,w:22,h:15,asset,areaId:child.id})
+    commitScene({ update: [
+      {...start, fill:'#f7b9b9', transparency:0},
+      {...end, fill:'#b9f7ca', transparency:0},
+      {...board.get(card.id), text:'縮小しても出力する文字'}
+    ], add:[child,image], preserve:true })
+    byId('background').value = '#dfecfb'
+    syncBoard()
+  })
+  await boardCanvas.click()
+  const revision = await page.evaluate(() => board.revision)
+  await open('#openPngOutput')
+  assert.equal(await scope.inputValue(), 'board')
+  assert.ok(await preview.isVisible())
+  assert.ok(await page.evaluate(() => outputJobs()[0].rect.w > 2000))
+  await select('view')
+  assert.equal(await page.evaluate(() => outputJobs()[0].rect.w), (await boardCanvas.boundingBox()).width)
+  await select('selected')
+  assert.equal(await page.evaluate(() => outputJobs()[0].records[0].id), await page.evaluate(() => card.id))
+  assert.match(await dimensions.textContent(), /^360 × 108 px/)
+  await select('area')
+  assert.match(await dimensions.textContent(), /^520 × 300 px/)
+  assert.deepEqual(await page.evaluate(() => outputJobs()[0].records.map(item => item.type)), ['area','card','area','image'])
+  assert.deepEqual(await preview.evaluate(el => {
+    const scale = el.width / 520
+    return [...el.getContext('2d').getImageData(Math.round(43 * scale),Math.round(62 * scale),1,1).data]
+  }), [113,45,179,255])
+  for (const scale of [2,3,4,1]) {
+    await page.selectOption('#outputScale', String(scale))
+    await settle()
+    assert.match(await dimensions.textContent(), new RegExp('^' + 520 * scale + ' × ' + 300 * scale + ' px'))
+  }
+  const pixels = async () => createHash('sha256').update(await preview.evaluate(el => el.toDataURL())).digest('hex')
+  const original = await pixels()
+  for (const option of ['#outputBorders','#outputHeadings']) {
+    await page.uncheck(option)
+    await settle()
+    assert.notEqual(await pixels(), original, option)
+    await page.check(option)
+    await settle()
+    assert.equal(await pixels(), original)
+  }
+  await select('view')
+  const withoutGuide = await pixels()
+  await page.selectOption('#outputGuide','grid')
+  await settle()
+  const grid = await pixels()
+  assert.notEqual(grid, withoutGuide, 'grid')
+  await page.selectOption('#outputGuide','dots')
+  await settle()
+  assert.notEqual(await pixels(), grid, 'dots')
+  await page.selectOption('#outputGuide','none')
+  await select('selected')
+  await page.fill('#outputWidth','25000')
+  await settle()
+  assert.ok(await save.isDisabled())
+  assert.match(await page.locator('#outputFeedback').textContent(), /上限.*縮小/)
+  await page.locator('#reduceOutput').click()
+  await settle()
+  assert.ok(await save.isEnabled())
+  await page.fill('#outputWidth','320')
+  await page.fill('#outputHeight','180')
+  await page.fill('#outputMargin','12')
+  await settle()
+  const previewCorner = () => preview.evaluate(el => [...el.getContext('2d').getImageData(0,0,1,1).data])
+  assert.deepEqual(await previewCorner(), [223,236,251,255])
+  await page.selectOption('#outputBackground','white')
+  await settle()
+  assert.deepEqual(await previewCorner(), [255,255,255,255])
+  await page.selectOption('#outputBackground','transparent')
+  await settle()
+  const transparent = await download()
+  assert.deepEqual(pngSize(transparent.bytes), [320,180])
+  assert.equal(await page.evaluate(async bytes => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(bytes)], {type:'image/png'}))
+    const canvas = document.createElement('canvas')
+    const context = canvas.getContext('2d')
+    context.drawImage(bitmap, 0, 0)
+    bitmap.close()
+    return context.getImageData(0,0,1,1).data[3]
+  }, [...transparent.bytes]), 0)
+  await page.fill('#outputWidth','')
+  await page.fill('#outputHeight','')
+  await page.fill('#outputMargin','0')
+  await select('region')
+  assert.ok(await save.isDisabled())
+  await dragRange()
+  assert.match(await dimensions.textContent(), /^120 × 90 px/)
+  await select('batch')
+  await dialog.getByRole('checkbox', {name:'参考資料',exact:true}).check()
+  await settle()
+  const zip = await download()
+  assert.match(zip.name, /\.zip$/)
+  const entries = []
+  let offset = 0
+  while (zip.bytes.readUInt32LE(offset) === 0x04034b50) {
+    assert.equal(zip.bytes.readUInt16LE(offset + 6), 0x800)
+    const length = zip.bytes.readUInt32LE(offset + 18)
+    const nameLength = zip.bytes.readUInt16LE(offset + 26)
+    const start = offset + 30 + nameLength
+    entries.push([zip.bytes.toString('utf8',offset + 30,start),pngSize(zip.bytes.subarray(start,start+length))])
+    offset = start + length
+  }
+  assert.deepEqual(entries, [['001-議題.png',[520,300]],['002-参考資料.png',[600,400]]])
+  await page.locator('#closeOutput').click()
+
+  await page.evaluate(() => {
+    camera.view = {...camera.view, zoom:.05}
+    refresh()
+  })
+  await open('#openPngOutput')
+  await select('view')
+  assert.equal(await page.evaluate(() => {
+    const surface = document.createElement('canvas')
+    const context = surface.getContext('2d')
+    const painted = []
+    context.fillText = text => painted.push(text)
+    const job = outputJobs()[0]
+    paint(context, paintOrder(job.records), {...camera.view}, width, height, { moving:true, output:true })
+    return painted.includes('縮小しても出力する文字')
+  }), true)
+  await page.locator('#closeOutput').click()
+  await page.locator('#reset').click()
+  await page.evaluate(() => {
+    window.printCalls = 0
+    window.print = () => { window.printCalls++ }
+  })
+  await page.keyboard.press('Control+p')
+  await dialog.waitFor()
+  await settle()
+  assert.match(await page.locator('#outputHeading').textContent(), /印刷・PDF/)
+  assert.equal(await scope.locator('option:not([hidden])').count(), 5)
+  for (const value of ['board','view','selected']) {
+    await select(value)
+    assert.ok(await save.isEnabled())
+  }
+  await select('region')
+  await dragRange()
+  assert.ok(await save.isEnabled())
+  await page.locator('#closeOutput').click()
+  await open('#openPrintOutput')
+  await select('area')
+  await dialog.getByRole('checkbox', {name:'参考資料',exact:true}).check()
+  await dialog.getByRole('button', {name:'参考資料を上へ'}).click()
+  await settle()
+  assert.match(await dimensions.textContent(), /2 ページ/)
+  for (const landscape of [false,true]) {
+    await save.click()
+    assert.deepEqual(await page.locator('#printPages canvas').evaluateAll(nodes =>
+      nodes.map(node => node.getAttribute('aria-label'))), ['参考資料','議題'])
+    const path = process.env.OFFBOARD_OUTPUT_PROOFS ?
+      join(process.env.OFFBOARD_OUTPUT_PROOFS, channel + (landscape ? '-landscape' : '') + '.pdf') : undefined
+    const pdf = await page.pdf({ path, format:'A4', landscape, margin:{top:'12mm',right:'10mm',bottom:'12mm',left:'10mm'} })
+    assert.equal((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length, 2)
+  }
+  assert.equal(await page.evaluate(() => window.printCalls), 2)
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
+  assert.equal(await page.locator('#printPages canvas').count(), 0)
+  assert.equal(await page.evaluate(() => board.revision), revision)
+  await page.locator('#closeOutput').click()
+}
+
 async function directEditingTest(page) {
-  const canvas = page.locator('canvas')
+  const canvas = page.locator('main > canvas')
   const inline = page.locator('#inlineEditor')
   const text = page.locator('#boardTextInput')
   const panel = page.locator('#properties')
@@ -1207,7 +1420,7 @@ async function directEditingTest(page) {
 async function toolKeys(page) {
   const press = key => page.keyboard.press(key)
   const active = () => page.locator('#palette [data-key][aria-pressed=true]').getAttribute('data-key')
-  const canvas = page.locator('canvas')
+  const canvas = page.locator('main > canvas')
   const memo = page.getByLabel('カードの文字')
   for (const key of 'VHROLATSPEF') {
     await press(key.toLowerCase())
@@ -1269,7 +1482,7 @@ async function displayModes(page) {
     assert.equal(await page.isVisible(selector), false)
   await page.keyboard.press('p')
   assert.equal(await page.getAttribute('[data-key=P]', 'aria-pressed'), 'true')
-  const canvas = page.locator('canvas')
+  const canvas = page.locator('main > canvas')
   const box = await canvas.boundingBox()
   await page.mouse.move(1, 1)
   await page.waitForSelector('header')
@@ -1315,7 +1528,7 @@ async function layout(page) {
 
 async function eraser(page, channel) {
   await page.click('#closePanel')
-  const canvas = page.locator('canvas')
+  const canvas = page.locator('main > canvas')
   const {x,y} = await canvas.boundingBox()
   const move = (u,v) => page.mouse.move(x+u,y+v)
   async function inspect(name, expected) {
@@ -1392,7 +1605,7 @@ async function eraser(page, channel) {
 }
 
 async function drawing(page) {
-  const box = await page.locator('canvas').boundingBox()
+  const box = await page.locator('main > canvas').boundingBox()
   const move = (x,y) => page.mouse.move(box.x+x,box.y+y)
   async function draw(x,y,u,v,preview=false) {
     await move(x,y)
@@ -1497,7 +1710,7 @@ async function drawing(page) {
 }
 
 async function editingTest(page) {
-  const b=await page.locator('canvas').boundingBox()
+  const b=await page.locator('main > canvas').boundingBox()
   const key=k=>page.keyboard.press(k)
   const op=k=>page.click('[data-op="'+k+'"]')
   const click=(x,y)=>page.mouse.click(b.x+x,b.y+y)
@@ -1699,7 +1912,7 @@ async function editingTest(page) {
 }
 
 async function groupsTest(page) {
-  const b=await page.locator('canvas').boundingBox()
+  const b=await page.locator('main > canvas').boundingBox()
   const drag=async(x,y,u,v)=>{
     await page.mouse.move(b.x+x,b.y+y)
     await page.mouse.down()
@@ -1883,7 +2096,7 @@ async function groupsTest(page) {
 }
 
 async function areaTest(page) {
-  const b=await page.locator('canvas').boundingBox()
+  const b=await page.locator('main > canvas').boundingBox()
   const mouse=page.mouse, cx=b.x+b.width/2, cy=b.y+b.height/2
   const state=()=>page.evaluate(()=>board.snapshot())
   const last=async()=> (await state()).at(-1)
@@ -2073,7 +2286,7 @@ async function richAcceptance(page) {
   const edit=page.locator('#boardTextInput')
   const last=()=>page.evaluate(()=>items.at(-1))
   const commit=()=>page.locator('#applyInlineText:visible, #draw:visible').click()
-  const b=await page.locator('canvas').boundingBox()
+  const b=await page.locator('main > canvas').boundingBox()
   const x=Math.floor(b.x+b.width/2),y=Math.floor(b.y+b.height/2)
   const drag=async(u,v,w,h)=>{
     await page.mouse.move(u,v)

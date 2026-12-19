@@ -30,27 +30,28 @@ function zipHeader(size, name, fields) {
   bytes.set(name, size)
   return bytes
 }
-async function writeStoredZip(entries) {
-  zipCheck(entries.size > 0 && entries.size <= ZIP_ENTRIES)
+async function writeStoredZip(entries, { namePattern = ZIP_NAME, utf8 = false, check = zipCheck } = {}) {
+  check(entries.size > 0 && entries.size <= ZIP_ENTRIES)
   const local = [], directory = []
+  const flags = utf8 ? 0x0800 : 0
   let offset = 0, directorySize = 0
   for (const [path, blob] of entries) {
-    zipCheck(ZIP_NAME.test(path) && blob.size > 0)
+    check(namePattern.test(path) && blob.size > 0)
     const name = zipEncoder.encode(path)
-    zipCheck(offset + blob.size + name.length + 30 <= ZIP_MAX)
+    check(offset + blob.size + name.length + 30 <= ZIP_MAX)
     const crc = await zipCRC(blob)
     local.push(zipHeader(30, name, [
-      [0, 0x04034b50, true], [4, 20], [12, 33], [14, crc, true],
+      [0, 0x04034b50, true], [4, 20], [6, flags], [12, 33], [14, crc, true],
       [18, blob.size, true], [22, blob.size, true], [26, name.length]
     ]), blob)
     directory.push(zipHeader(46, name, [
-      [0, 0x02014b50, true], [4, 20], [6, 20], [14, 33], [16, crc, true],
+      [0, 0x02014b50, true], [4, 20], [6, 20], [8, flags], [14, 33], [16, crc, true],
       [20, blob.size, true], [24, blob.size, true], [28, name.length], [42, offset, true]
     ]))
     offset += 30 + name.length + blob.size
     directorySize += 46 + name.length
   }
-  zipCheck(offset + directorySize + 22 <= ZIP_MAX)
+  check(offset + directorySize + 22 <= ZIP_MAX)
   const end = zipHeader(22, new Uint8Array(), [
     [0, 0x06054b50, true], [8, entries.size], [10, entries.size],
     [12, directorySize, true], [16, offset, true]

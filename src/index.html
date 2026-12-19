@@ -49,8 +49,8 @@
   <small>Offboard · 開発版</small>
 </div>
 <div id="outputs" popover>
-  <button disabled>PNG画像 <small>開発予定</small></button>
-  <button disabled>印刷・PDF <small>開発予定</small></button>
+  <button id="openPngOutput">PNG画像</button>
+  <button id="openPrintOutput">印刷・PDF <small>Ctrl+P</small></button>
 </div>
 <aside id="tools" aria-label="描画ツール">
   <h2>描画ツール</h2>
@@ -60,6 +60,13 @@
 </aside>
 <main>
   <canvas tabindex="0" aria-label="ボードの描画領域" aria-keyshortcuts="Shift+F10 ContextMenu"></canvas>
+  <div id="outputPicker" hidden>
+    <div id="outputOutline" hidden></div>
+    <div class="output-pick-controls">
+      <span>書き出す範囲をドラッグ</span>
+      <button id="cancelOutputPick">取消</button>
+    </div>
+  </div>
   <div id="floating" class="popup" role="toolbar" aria-label="選択操作" hidden>
     <button data-action="selection">拡大</button>
     <button data-action="edit">文字を編集</button>
@@ -233,6 +240,60 @@
   <button id="clearBackups" type="button">バックアップを一括削除</button>
   <button id="closeStorage" type="button" autofocus>閉じる</button>
 </dialog>
+<dialog id="outputDialog" aria-labelledby="outputHeading">
+  <h2 id="outputHeading">PNG画像</h2>
+  <div class="output-layout">
+    <div>
+      <label>出力範囲
+        <select id="outputScope">
+          <option value="board">ボード全体</option>
+          <option value="view">現在の表示範囲</option>
+          <option value="selected">選択したオブジェクト</option>
+          <option value="area">指定エリア</option>
+          <option value="region">ドラッグで指定した範囲</option>
+          <option value="batch">複数エリアをZIPに保存</option>
+        </select>
+      </label>
+      <label id="outputSingleArea" hidden>エリア <select id="outputArea"></select></label>
+      <fieldset id="outputAreas" hidden>
+        <legend id="outputAreasLabel">出力するエリア</legend>
+        <ol id="outputAreaList"></ol>
+      </fieldset>
+      <button id="pickOutputRegion" hidden>キャンバスで範囲を指定</button>
+      <fieldset id="outputPngSettings">
+        <legend>画像の設定</legend>
+        <label>倍率
+          <select id="outputScale"><option value="1">1倍</option><option value="2">2倍</option><option value="3">3倍</option><option value="4">4倍</option></select>
+        </label>
+        <label>幅 (px) <input id="outputWidth" type="number" min="1" step="1" placeholder="自動"></label>
+        <label>高さ (px) <input id="outputHeight" type="number" min="1" step="1" placeholder="自動"></label>
+        <label>背景
+          <select id="outputBackground"><option value="board">ボード背景色</option><option value="white">白</option><option value="transparent">透明</option></select>
+        </label>
+        <label>余白 (px) <input id="outputMargin" type="number" min="0" max="1000" step="1" value="0"></label>
+        <label>補助表示
+          <select id="outputGuide"><option value="none">なし</option><option value="dots">ドット</option><option value="grid">グリッド</option></select>
+        </label>
+        <label>エリアの枠線 <input id="outputBorders" type="checkbox" checked></label>
+        <label>エリアの見出し <input id="outputHeadings" type="checkbox" checked></label>
+      </fieldset>
+    </div>
+    <div class="output-preview">
+      <label id="outputPageLabel" hidden>プレビュー対象 <select id="outputPage"></select></label>
+      <div class="output-preview-frame" id="outputPreviewFrame">
+        <canvas id="outputPreview" aria-label="出力プレビュー" hidden></canvas>
+      </div>
+      <p id="outputDimensions" aria-live="polite"></p>
+      <p id="outputFeedback" role="status"></p>
+      <button id="reduceOutput" hidden>上限に収める</button>
+    </div>
+  </div>
+  <div class="text-actions">
+    <button id="confirmOutput" class="primary">PNGを保存</button>
+    <button id="closeOutput">閉じる</button>
+  </div>
+</dialog>
+<div id="printPages"></div>
 <script>@@js@@</script>
 </body>
 </html>

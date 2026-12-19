@@ -43,6 +43,7 @@ async function syncImageBitmaps() {
           imageMeta.set(asset, { w: bitmap.width, h: bitmap.height })
           imageBitmaps.set(asset, bitmap)
           refresh()
+          scheduleOutputPreview()
         } else bitmap.close()
       } catch {
         failed.add(asset)
