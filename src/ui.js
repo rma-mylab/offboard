@@ -116,7 +116,10 @@ function chooseTool(key) {
   stopMotion(true)
   endDrag(true)
   closeContext()
-  if (key !== tool) pinned = false
+  if (key !== tool) {
+    pinned = false
+    moveTextInput(false)
+  }
   tool = key
   updateTool()
   announce(key === 'E' ? '手書き線のみ対象' : key === 'T' ? 'クリックで作成・編集' :
@@ -210,7 +213,7 @@ function updatePanels() {
   if (contextOpen() && (contextItems !== items || contextSelection.size !== selected.size ||
       [...contextSelection].some(id => !selected.has(id)))) closeContext()
   floating.hidden = true
-  if (!first || tool !== 'V' || drag || wheelStart || contextOpen() || body.classList.contains('focus')) return
+  if (!first || tool !== 'V' || !inlineEditor.hidden || drag || wheelStart || contextOpen() || body.classList.contains('focus')) return
   const { x, y, zoom } = camera.view
   const rect=box(first)
   const left = width / 2 + (rect.x - x) * zoom
@@ -285,26 +288,68 @@ function keyboardContextPoint() {
   return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
 }
 
-function editCard(hit=objects()[0]) {
+function moveTextInput(direct) {
+  if (direct === !inlineEditor.hidden) return
+  const { selectionStart, selectionEnd, selectionDirection, scrollTop } = input
+  inlineEditor.hidden = !direct
+  panelTextEditor.hidden = direct || !input.dataset.id
+  const destination = direct ? inlineEditor : panelTextInput
+  destination.prepend(input)
+  if (direct) input.removeAttribute('aria-describedby')
+  else input.setAttribute('aria-describedby', 'textTarget')
+  input.setSelectionRange(selectionStart, selectionEnd, selectionDirection)
+  input.scrollTop = scrollTop
+}
+
+function positionInlineEditor() {
+  if (inlineEditor.hidden) return
+  const item = items.find(i => i.id === input.dataset.id)
+  if (!item) return
+  const { x, y, w, h } = box(item)
+  const view = camera.view
+  const margin = 4
+  const editorWidth = Math.min(Math.max(w * view.zoom, 208), 500, Math.max(0, width - margin * 2))
+  inlineEditor.style.width = editorWidth + 'px'
+  const left = width / 2 + (x + w / 2 - view.x) * view.zoom - editorWidth / 2
+  const editorHeight = inlineEditor.offsetHeight
+  const top = height / 2 + (y + h / 2 - view.y) * view.zoom - editorHeight / 2
+  inlineEditor.style.left = Math.max(margin, Math.min(left, width - editorWidth - margin)) + 'px'
+  inlineEditor.style.top = Math.max(margin, Math.min(top, height - editorHeight - margin)) + 'px'
+}
+
+function openPanelText(focus = input) {
+  moveTextInput(false)
+  showPanel('rightToggle', true)
+  if (body.classList.contains('focus')) body.classList.add('peek')
+  focus.focus()
+}
+
+function editCard(hit=objects()[0], direct=true) {
   if(!writableText(hit)||fullyLocked(hit)) return
   if(draftEdited&&input.dataset.id!==hit.id) return continueTextDraft()
+  const resume = draftEdited && input.dataset.id === hit.id
   selected.clear()
   selected.add(hit.id)
   showEditing()
-  showPanel('rightToggle', true)
-  if (body.classList.contains('focus')) body.classList.add('peek')
+  if (direct) {
+    if (narrow.matches) showPanel('rightToggle', false)
+    moveTextInput(true)
+    positionInlineEditor()
+    input.focus({ preventScroll: true })
+    if (!resume) input.setSelectionRange(input.value.length, input.value.length)
+  } else {
+    openPanelText()
+    if (!resume) input.select()
+  }
   refresh()
-  input.focus()
-  input.select()
 }
 
 function continueTextDraft() {
-  showPanel('rightToggle', true)
-  if (body.classList.contains('focus')) body.classList.add('peek')
-  if (input.disabled) byId('discardTextDraft').focus()
-  else input.focus()
+  if (inlineEditor.hidden) openPanelText(input.disabled ? byId('discardTextDraft') : input)
+  else (input.disabled ? byId('cancelInlineText') : input).focus({ preventScroll: true })
   announce('編集中の文字・書式を反映するか、取り消してください')
 }
+byId('showTextFormatting').onclick = () => openPanelText(input.disabled ? byId('discardTextDraft') : byId('rich-font'))
 
 canvas.ondblclick = e => {
   const child=hitAt(e)
@@ -312,10 +357,9 @@ canvas.ondblclick = e => {
     selectItems([child])
     refresh()
   }
-  if (tool === 'V' && writableText(child)) editCard(hitAt(e))
+  if (tool === 'V' && writableText(child)) editCard(child)
 }
-canvas.oncontextmenu = e => {
-  e.preventDefault()
+function openPointerContext(e) {
   if (drag || motion || gesture) return
   finishWheel()
   const hit = hitAt(e)
@@ -325,6 +369,11 @@ canvas.oncontextmenu = e => {
   }
   showContext({ x: e.clientX, y: e.clientY })
   refresh()
+}
+canvas.oncontextmenu = e => {
+  e.preventDefault()
+  // マウスの右クリックはドラッグ判定後に pointerup から開く。
+  if (e.button !== 2 || (e.pointerType && e.pointerType !== 'mouse')) openPointerContext(e)
 }
 document.addEventListener('pointerdown', e => {
   if (!contextMenu.contains(e.target)) closeContext(false)
@@ -358,6 +407,7 @@ for (const button of document.querySelectorAll('[data-action]')) {
 }
 
 function showPanel(id, visible) {
+  if (id === 'rightToggle' && visible && narrow.matches) moveTextInput(false)
   const toggle = byId(id)
   byId(toggle.getAttribute('aria-controls')).hidden = !visible
   toggle.setAttribute('aria-expanded', String(visible))
@@ -473,6 +523,8 @@ window.addEventListener('keydown', e => {
     return
   }
   if (e.key === 'Escape') {
+    if (drag) return endDrag(true)
+    if (inlineEditor.contains(e.target)) return cancelText()
     cancelTool()
     focusMode(false)
     return

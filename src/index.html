@@ -65,6 +65,13 @@
     <button data-action="edit">文字を編集</button>
     <button data-action="clear">解除</button>
   </div>
+  <div id="inlineEditor" role="group" aria-label="キャンバス上の文字編集" hidden>
+    <div class="text-actions">
+      <button id="applyInlineText" class="primary" title="Enterで反映">反映</button>
+      <button id="showTextFormatting">書式…</button>
+      <button id="cancelInlineText" title="Escで取り消す">取消</button>
+    </div>
+  </div>
   <div id="context" popover="manual" role="menu" aria-label="キャンバスの操作">
     <button role="menuitem" tabindex="-1" data-action="edit">文字を編集</button>
     <button role="menuitem" tabindex="-1" data-action="membership">所属を変更…</button>
@@ -152,7 +159,9 @@
     <section class="editor">
       <h3>文字編集</h3>
       <p id="textTarget"></p>
-      <textarea aria-label="カードの文字" aria-describedby="textTarget" placeholder="Enter で反映、Shift+Enter で改行" rows="4" maxlength="10000" autocomplete="off" spellcheck="false"></textarea>
+      <div id="panelTextInput">
+        <textarea id="boardTextInput" aria-label="カードの文字" aria-describedby="textTarget" placeholder="Enter で反映、Shift+Enter で改行" rows="4" maxlength="10000" autocomplete="off" spellcheck="false"></textarea>
+      </div>
       <div class="text-actions">
         <button id="draw" class="primary">反映</button>
         <button id="discardTextDraft" hidden>未反映の編集を取り消す</button>
