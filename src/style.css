@@ -223,7 +223,9 @@ body.focus #floating { display: none }
   width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0;
   border: 0; border-radius: 0; inset: 0; overflow: hidden;
 }
-#presentationStage[open] { display: grid; grid-template-rows: minmax(0, 1fr) auto }
+#presentationStage[open] {
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto;
+}
 #presentationSurface { position: relative; min-width: 0; overflow: hidden; touch-action: none; cursor: crosshair }
 #presentationLaser {
   position: absolute; top: 0; left: 0; width: 14px; height: 14px; border-radius: 50%;

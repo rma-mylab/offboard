@@ -1212,6 +1212,26 @@ async function presentationAcceptance(page) {
   await page.locator('#boardTextInput').fill('通常表示で続ける')
   await page.locator('#draw').click()
   assert.equal(await page.evaluate(() => board.get(card.id).text), '通常表示で続ける')
+
+  await page.evaluate(() => {
+    commitScene({update:[{...board.get(notes.id),text:'長いエリアの見出し'.repeat(60)}],preserve:true})
+    syncBoard()
+  })
+  await page.setViewportSize({width:360,height:560})
+  try {
+    await entry.click()
+    await page.locator('#presentationStart').click()
+    await page.waitForFunction(() => presentationFrame === null)
+    const projected = await surface.boundingBox()
+    const screen = await stage.boundingBox()
+    assert.equal(projected.x, screen.x)
+    assert.equal(projected.width, screen.width)
+    assert.ok(projected.height > 400)
+    await page.locator('#presentationEnd').click()
+    await stage.waitFor({state:'hidden'})
+  } finally {
+    await page.setViewportSize(viewport)
+  }
 }
 
 async function outputAcceptance(page, channel) {
