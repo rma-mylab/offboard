@@ -261,34 +261,8 @@ function setupDrawing() {
       const value=field.type==='checkbox'?field.checked:field.type==='number'?
         Math.max(+field.min,Math.min(+field.max,Math.round(+field.value))):field.value
       applyFormat({[key]:value})
-      if(field.type==='color') remember(value)
+      if(field.type==='color') rememberPaletteColor(value)
     }
-  }
-  const recent=[]
-  function remember(color) {
-    if(recent.includes(color)) recent.splice(recent.indexOf(color),1)
-    recent.unshift(color)
-    swatches('recent',recent.slice(0,6))
-    recent.length=Math.min(6,recent.length)
-  }
-  function swatches(id,colors) {
-    byId(id).replaceChildren(...colors.map(color=>{
-      const button=document.createElement('button')
-      button.title=color
-      button.style.backgroundColor=color
-      button.onclick=()=>setColor(color)
-      return button
-    }))
-  }
-  function setColor(color) {
-    applyFormat({[byId('target').value]:color})
-    remember(color)
-  }
-  swatches('colors',['#172554','#2563eb','#059669','#f59e0b','#dc2626','#ffffff'])
-  byId('hex').onchange=e=>{
-    if(/^#?[0-9a-f]{6}$/i.test(e.target.value)) setColor('#'+e.target.value.slice(-6).toLowerCase())
-    else announce('HEX は6桁で入力してください')
-    e.target.value=''
   }
   byId('copyStyle').onclick=()=>{
     copied={...targets()[0].format}
