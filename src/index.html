@@ -59,19 +59,20 @@
   <input id="imageFiles" type="file" hidden>
 </aside>
 <main>
-  <canvas tabindex="0" aria-label="ボードの描画領域"></canvas>
+  <canvas tabindex="0" aria-label="ボードの描画領域" aria-keyshortcuts="Shift+F10 ContextMenu"></canvas>
   <div id="floating" class="popup" role="toolbar" aria-label="選択操作" hidden>
     <button data-action="selection">拡大</button>
     <button data-action="edit">文字を編集</button>
     <button data-action="clear">解除</button>
   </div>
-  <div id="context" class="popup" role="group" aria-label="右クリックメニュー" hidden>
-    <select id="membership" aria-label="所属・親エリア"></select>
-    <button data-action="edit">文字を編集</button>
-    <button data-action="selection">選択範囲を表示</button>
-    <button data-action="all">全体を表示</button>
-    <button data-action="origin">原点に戻る</button>
-    <button data-action="clear">選択解除</button>
+  <div id="context" popover="manual" role="menu" aria-label="キャンバスの操作">
+    <button role="menuitem" tabindex="-1" data-action="edit">文字を編集</button>
+    <button role="menuitem" tabindex="-1" data-action="membership">所属を変更…</button>
+    <button role="menuitem" tabindex="-1" data-action="selection">選択範囲を表示</button>
+    <button role="menuitem" tabindex="-1" data-action="clear">選択解除</button>
+    <hr role="separator" hidden>
+    <button role="menuitem" tabindex="-1" data-action="all">全体を表示</button>
+    <button role="menuitem" tabindex="-1" data-action="origin">原点に戻る</button>
   </div>
 </main>
 <aside id="properties" aria-label="編集パネル">
@@ -84,6 +85,10 @@
       <h3>選択対象</h3>
       <p id="summary">選択なし</p>
       <label>文字色 <input id="ink" type="color" value="#1e40af"></label>
+    </section>
+    <section id="membershipPanel" hidden>
+      <label for="membership">所属エリア</label>
+      <select id="membership"></select>
     </section>
     <section>
       <label>描画の種類<select id="kind"></select></label>

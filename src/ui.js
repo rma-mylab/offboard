@@ -18,6 +18,8 @@ let tool = 'V', pinned = false
 const palette = byId('palette')
 const floating = byId('floating')
 const contextMenu = byId('context')
+const contextButtons = [...contextMenu.querySelectorAll('button')]
+let contextItems, contextSelection
 const pin = byId('pin')
 const body = document.body
 const options = byId('options')
@@ -34,6 +36,7 @@ for (const button of menus) {
   })
 }
 window.addEventListener('resize', () => {
+  closeContext()
   for (const menu of document.querySelectorAll(':popover-open')) menu.hidePopover()
 })
 byId('minus').onclick = () => navigate(zoomAt(camera.view, 0, 0, 1 / 1.2))
@@ -162,12 +165,6 @@ function hitAt(e) {
   })
 }
 
-function positionPopup(element, x, y) {
-  element.hidden = false
-  element.style.left = Math.max(0, Math.min(x, width - element.offsetWidth)) + 'px'
-  element.style.top = Math.max(0, Math.min(y, height - element.offsetHeight)) + 'px'
-}
-
 function updatePanels() {
   showDrawing()
   byId('undo').disabled = !board.canUndo
@@ -182,26 +179,42 @@ function updatePanels() {
   showEditing()
   showImageEditing(single && first)
   showAreas(single&&first)
+  const canChangeMembership = showMembership(single && first)
   byId('ink').disabled = !chosen.some(i => i.type !== 'image' && !fullyLocked(i) && !i.kind)
   const ink = first?.rich?.base.color || first?.ink || '#1e40af'
   if (byId('ink').value !== ink) byId('ink').value = ink
-  for (const button of document.querySelectorAll('[data-action]')) {
-    const action = button.dataset.action
-    button.disabled = action === 'edit' ? !single || !writableText(first) || fullyLocked(first) :
-      ['selection', 'clear'].includes(action) && !chosen.length
+  const allowed = {
+    edit: single && writableText(first) && !fullyLocked(first),
+    membership: canChangeMembership,
+    selection: chosen.length > 0,
+    clear: chosen.length > 0,
+    all: true,
+    origin: true
   }
+  for (const button of floating.querySelectorAll('button')) button.disabled = !allowed[button.dataset.action]
+  for (const button of contextButtons) {
+    const action = button.dataset.action
+    button.hidden = button.disabled = !allowed[action]
+  }
+  contextMenu.querySelector('hr').hidden = !chosen.length
+  if (contextOpen() && (contextItems !== items || contextSelection.size !== selected.size ||
+      [...contextSelection].some(id => !selected.has(id)))) closeContext()
   floating.hidden = true
-  if (!first || tool !== 'V' || drag || wheelStart || !contextMenu.hidden || body.classList.contains('focus')) return
+  if (!first || tool !== 'V' || drag || wheelStart || contextOpen() || body.classList.contains('focus')) return
   const { x, y, zoom } = camera.view
   const rect=box(first)
   const left = width / 2 + (rect.x - x) * zoom
   const top = height / 2 + (rect.y - y) * zoom
   const bottom = top + rect.h * zoom
-  if (left > width || top > height || left + rect.w * zoom < 0 || bottom < 0) return
+  const visibleWidth = panel.hidden ? width :
+    Math.min(width, panel.getBoundingClientRect().left - canvas.getBoundingClientRect().left)
+  if (visibleWidth < 32 || left >= visibleWidth || top > height || left + rect.w * zoom < 0 || bottom < 0) return
+  floating.style.maxWidth = visibleWidth + 'px'
   floating.hidden = false
-  const above = top - floating.offsetHeight - 8
-  positionPopup(floating, left + (rect.w * zoom - floating.offsetWidth) / 2,
-    above >= 0 ? above : bottom + 30)
+  const size = floating.getBoundingClientRect()
+  const above = top - size.height - 8
+  floating.style.left = Math.max(0, Math.min(left + (rect.w * zoom - size.width) / 2, visibleWidth - size.width)) + 'px'
+  floating.style.top = Math.max(0, Math.min(above >= 0 ? above : bottom + 30, height - size.height)) + 'px'
 }
 
 byId('ink').onchange = e => {
@@ -217,8 +230,48 @@ byId('ink').onchange = e => {
   }
 }
 
-function closeContext() {
-  contextMenu.hidden = true
+function contextOpen() {
+  return contextMenu.matches(':popover-open')
+}
+
+function closeContext(restoreFocus = contextMenu.contains(document.activeElement)) {
+  if (!contextOpen()) return
+  contextMenu.hidePopover()
+  if (restoreFocus) canvas.focus({ preventScroll: true })
+  refresh()
+}
+
+function showContext(point) {
+  closeContext(false)
+  updatePanels()
+  const rect = canvas.getBoundingClientRect()
+  if (!rect.width || !rect.height) return
+  contextItems = items
+  contextSelection = new Set(selected)
+  contextMenu.style.width = Math.min(230, rect.width) + 'px'
+  contextMenu.style.maxHeight = rect.height + 'px'
+  contextMenu.showPopover()
+  const size = contextMenu.getBoundingClientRect()
+  contextMenu.style.left = Math.max(rect.left, Math.min(point.x, rect.right - size.width)) + 'px'
+  contextMenu.style.top = Math.max(rect.top, Math.min(point.y, rect.bottom - size.height)) + 'px'
+  contextMenu.scrollTop = 0
+  floating.hidden = true
+  contextButtons.find(button => !button.hidden).focus({ preventScroll: true })
+}
+
+function keyboardContextPoint() {
+  const rect = canvas.getBoundingClientRect()
+  const chosen = items.filter(i => selected.has(i.id))
+  if (chosen.length) {
+    const bounds = envelope(chosen)
+    const {x, y, zoom} = camera.view
+    const left = rect.left + rect.width / 2 + (bounds.x - x) * zoom
+    const top = rect.top + rect.height / 2 + (bounds.y - y) * zoom
+    const right = left + bounds.w * zoom, bottom = top + bounds.h * zoom
+    if (left < rect.right && right >= rect.left && top < rect.bottom && bottom >= rect.top)
+      return { x: Math.max(rect.left, left), y: Math.min(rect.bottom, bottom) }
+  }
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
 }
 
 function editCard(hit=objects()[0]) {
@@ -243,29 +296,42 @@ canvas.ondblclick = e => {
 }
 canvas.oncontextmenu = e => {
   e.preventDefault()
-  if (drag) return
+  if (drag || motion || gesture) return
+  finishWheel()
   const hit = hitAt(e)
-  if (!hit || !selected.has(hit.id)) {
+  if (!hit || !selected.has(hit.id) && !ancestors(hit).some(group => selected.has(group.id))) {
     selected.clear()
     if (hit) selected.add(rootOf(hit).id)
   }
-  membershipMenu(hit)
-  positionPopup(contextMenu, e.offsetX, e.offsetY)
-  updatePanels()
+  showContext({ x: e.clientX, y: e.clientY })
   refresh()
 }
 document.addEventListener('pointerdown', e => {
-  if (!contextMenu.hidden && !contextMenu.contains(e.target)) {
-    closeContext()
-    refresh()
-  }
+  if (!contextMenu.contains(e.target)) closeContext(false)
 })
+contextMenu.onkeydown = e => {
+  e.stopPropagation()
+  if (e.key === 'Tab') return closeContext(true)
+  if (e.key === 'Enter' || e.key === ' ') return
+  e.preventDefault()
+  if (e.key === 'Escape') return closeContext(true)
+  const available = contextButtons.filter(button => !button.hidden)
+  const index = available.indexOf(document.activeElement)
+  if (e.key === 'ArrowDown') available[(index + 1) % available.length].focus()
+  if (e.key === 'ArrowUp') available[(index + available.length - 1) % available.length].focus()
+  if (e.key === 'Home') available[0].focus()
+  if (e.key === 'End') available.at(-1).focus()
+}
 for (const button of document.querySelectorAll('[data-action]')) {
   button.onclick = () => {
     closeContext()
     const action = button.dataset.action
     if (action === 'edit') editCard()
-    else if (action === 'clear') selected.clear()
+    else if (action === 'membership') {
+      showPanel('rightToggle', true)
+      if (body.classList.contains('focus')) body.classList.add('peek')
+      byId('membership').focus()
+    } else if (action === 'clear') selected.clear()
     else byId(action).click()
     refresh()
   }
@@ -364,7 +430,7 @@ document.addEventListener('pointermove', e => {
   if (!body.classList.contains('focus') || body.classList.contains('resizing') || drag || composing || document.querySelector(':popover-open')) return
   const distance = Math.min(e.clientX, e.clientY, innerWidth - e.clientX, innerHeight - e.clientY)
   if (distance <= 10) body.classList.add('peek')
-  else if (e.target === canvas && document.activeElement !== input) body.classList.remove('peek')
+  else if (e.target === canvas && !panel.contains(document.activeElement)) body.classList.remove('peek')
 })
 
 window.addEventListener('keydown', e => {
@@ -377,6 +443,13 @@ window.addEventListener('keydown', e => {
   if (e.defaultPrevented || composing || e.isComposing || e.keyCode === 229 || dialog.open ||
       byId('downloadConfirmation').open || byId('storageDialog').open || document.querySelector(':popover-open') || e.target.isContentEditable ||
       e.target.closest?.('input, select, textarea, [role="textbox"]')) return
+  if (e.target === canvas && !motion && !gesture && !drag &&
+      (e.key === 'ContextMenu' || e.key === 'F10' && e.shiftKey)) {
+    e.preventDefault()
+    finishWheel()
+    showContext(keyboardContextPoint())
+    return
+  }
   if (e.key === 'Escape') {
     cancelTool()
     focusMode(false)
@@ -403,6 +476,7 @@ window.addEventListener('keydown', e => {
 })
 
 setupEditing()
+byId('membership').onchange = changeMembership
 setupDrawing()
 setupImages()
 setupOfbd()

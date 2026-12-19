@@ -378,6 +378,16 @@ for (const channel of ['chrome', 'msedge']) {
       await t.test('20 MB級画像の共有とメモリ', child => imageMemoryTest(page, child))
       await page.reload()
       await t.test('パネル・テーマ・選択操作と編集履歴', () => panels(page))
+      await page.reload()
+      await t.test('右クリックの表示範囲・選択・キー操作・所属のロック', async () => {
+        const viewport = page.viewportSize()
+        try {
+          await contextMenuTest(page)
+        } finally {
+          await page.setViewportSize(viewport)
+          await page.reload()
+        }
+      })
       await t.test('ツールの固定・連続使用・入力保護', () => toolKeys(page))
       await t.test('集中モードと全画面', () => displayModes(page))
       await t.test('共通の画面部品と狭幅メニュー', () => layout(page))
@@ -845,6 +855,127 @@ async function panels(page) {
   await page.locator('#context [data-action=edit]').click()
   assert.equal(await page.evaluate(() => document.activeElement === input), true)
   await canvas.focus()
+}
+
+async function contextMenuTest(page) {
+  const canvas = page.locator('canvas')
+  const menu = page.getByRole('menu', { name: 'キャンバスの操作' })
+  const membership = menu.locator('[data-action=membership]')
+  const field = page.locator('#membership')
+  const keys = page.keyboard
+  const activeAction = () => page.evaluate(() => document.activeElement.dataset.action)
+  const state = () => page.evaluate(() => ({ items: board.snapshot(), selection: [...selected] }))
+  const assertInsideCanvas = async popup => {
+    await popup.waitFor()
+    const bounds = await popup.boundingBox()
+    const boardBounds = await canvas.boundingBox()
+    assert.ok(bounds.x >= boardBounds.x && bounds.y >= boardBounds.y)
+    assert.ok(bounds.x + bounds.width <= boardBounds.x + boardBounds.width + .1)
+    assert.ok(bounds.y + bounds.height <= boardBounds.y + boardBounds.height + .1)
+    assert.ok(await popup.evaluate(el => el.scrollWidth <= el.clientWidth))
+  }
+
+  const viewport = page.viewportSize()
+  for (const [width, height] of [[1280, 800], [740, 330], [390, 740]]) {
+    await page.setViewportSize({ width, height })
+    const bounds = await canvas.boundingBox()
+    for (const x of [2, bounds.width - 2]) for (const y of [2, bounds.height - 2]) {
+      await canvas.click({ button: 'right', position: { x, y } })
+      await menu.waitFor()
+      await assertInsideCanvas(menu)
+      await keys.press('Escape')
+    }
+  }
+  await page.setViewportSize({ width: 570, height: 480 })
+  await page.locator('#rightToggle').click()
+  const boardBounds = await canvas.boundingBox()
+  await canvas.click({position: {x: 154, y: boardBounds.height / 2}})
+  const floating = page.locator('#floating')
+  await assertInsideCanvas(floating)
+  const [toolbarBounds, panelBounds] = await Promise.all([
+    floating.boundingBox(),
+    page.locator('#properties').boundingBox()
+  ])
+  assert.ok(toolbarBounds.x + toolbarBounds.width <= panelBounds.x + .1)
+  await floating.locator('[data-action=clear]').click()
+  await canvas.focus()
+  await keys.press('ContextMenu')
+  await menu.locator('[data-action=origin]').click()
+  await menu.waitFor({ state: 'hidden' })
+  await page.setViewportSize({ width: 721, height: 480 })
+  await page.locator('#splitter').press('End')
+  await canvas.click()
+  await assertInsideCanvas(page.locator('#floating'))
+  await page.setViewportSize(viewport)
+  await page.reload()
+
+  await canvas.click()
+  const selectedCard = await state()
+  await keys.press('Shift+F10')
+  assert.equal(await activeAction(), 'edit')
+  await keys.press('ArrowDown')
+  assert.equal(await activeAction(), 'membership')
+  await keys.press('End')
+  assert.equal(await activeAction(), 'origin')
+  await keys.press('ArrowDown')
+  assert.equal(await activeAction(), 'edit')
+  await keys.press('ArrowUp')
+  assert.equal(await activeAction(), 'origin')
+  await keys.press('Home')
+  await keys.press('Delete')
+  assert.deepEqual(await state(), selectedCard)
+  await keys.press('Escape')
+  assert.deepEqual(await state(), selectedCard)
+  assert.ok(await canvas.evaluate(el => document.activeElement === el))
+  await keys.press('Shift+F10')
+  await keys.press('Tab')
+  await menu.waitFor({ state: 'hidden' })
+  assert.deepEqual(await state(), selectedCard)
+  await canvas.focus()
+  await keys.press('Shift+F10')
+  await keys.press('Enter')
+  assert.ok(await page.locator('.editor textarea').evaluate(el => document.activeElement === el))
+
+  await page.evaluate(() => {
+    command('full')
+    byId('undo').click()
+  })
+  await canvas.focus()
+  await keys.press('Shift+F10')
+  await membership.click()
+  assert.ok(await field.evaluate(el => document.activeElement === el))
+  await page.evaluate(() => {
+    byId('redo').click()
+    const field = byId('membership')
+    field.value = notes.id
+    field.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  assert.ok(await field.isDisabled())
+  assert.deepEqual(await page.evaluate(() => [board.get(card.id).lock, board.get(card.id).areaId]),
+    ['full', await page.evaluate(() => home.id)])
+  await canvas.focus()
+  await keys.press('Shift+F10')
+  await membership.waitFor({ state: 'hidden' })
+  await page.evaluate(() => byId('undo').click())
+  await menu.waitFor({ state: 'hidden' })
+
+  const groupSelection = await page.evaluate(() => {
+    const group = board.create('group', { z: 3, x: card.x, y: card.y, w: card.w, h: card.h })
+    const other = board.create('card', { z: 4, x: 200, y: 0, w: 50, h: 50 })
+    commitScene({ add: [group, other], update: [{ ...board.get(card.id), groupId: group.id }] })
+    selectItems([group, other])
+    syncBoard()
+    return [group.id, other.id]
+  })
+  await canvas.click({ button: 'right' })
+  assert.deepEqual((await state()).selection, groupSelection)
+  assert.equal(await membership.isVisible(), false)
+  await keys.press('Escape')
+  await canvas.click({ modifiers: ['Alt'] })
+  await canvas.click({ button: 'right' })
+  assert.deepEqual((await state()).selection, selectedCard.selection)
+  await membership.click()
+  assert.ok(await page.getByLabel('親グループの所属エリア').isVisible())
 }
 
 async function toolKeys(page) {
@@ -1601,6 +1732,7 @@ async function areaTest(page) {
   await roundtrip(()=>page.click('[data-op=x0]'))
   assert.equal((await last()).x,inner.x)
   await mouse.click(cx-170,cy-105,{button:'right'})
+  await page.locator('#context [data-action=membership]').click()
   await roundtrip(()=>page.selectOption('#membership',right.id))
   assert.equal((await last()).areaId,right.id)
   await roundtrip(()=>page.click('[data-op=x0]'))
@@ -1619,6 +1751,7 @@ async function areaTest(page) {
   await drag(-135,-120,-75,-90,'r')
   assert.equal((await last()).areaId,front.id)
   await mouse.click(cx+40,cy-105,{button:'right'})
+  await page.locator('#context [data-action=membership]').click()
   await roundtrip(()=>page.selectOption('#membership',back.id))
   await roundtrip(()=>drag(40,-105,60,-105))
   assert.equal((await state()).at(-2).parentAreaId,back.id)
@@ -1644,6 +1777,7 @@ async function areaTest(page) {
   }
   const tree=await state()
   await mouse.click(cx-230,cy-115,{button:'right'})
+  await page.locator('#context [data-action=membership]').click()
   const options=await page.locator('#membership option').evaluateAll(nodes=>nodes.map(n=>n.value))
   assert.ok(!options.includes(tree[4].id))
   await page.keyboard.press('Escape')
