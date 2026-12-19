@@ -159,11 +159,12 @@ for (const action of ['undo', 'redo']) {
   }
 }
 
-function hitAt(e) {
+function hitAt(e, includeLabels=false) {
   const p = worldAt(camera.view, e.offsetX - width / 2, e.offsetY - height / 2)
   return paintOrder(items).findLast(i => {
     if(i.type==='group') return false
     const q=turn(i,p,-1)
+    if(includeLabels && linear(i.kind) && i.text && i.rich && textLabelHit(textLayout(ctx,i),q)) return true
     return i.kind ? shapeHit(i,q) : q.x>=i.x&&q.x<=i.x+i.w&&q.y>=i.y&&q.y<=i.y+i.h
   })
 }
@@ -218,8 +219,7 @@ function updatePanels() {
   const left = width / 2 + (rect.x - x) * zoom
   const top = height / 2 + (rect.y - y) * zoom
   const bottom = top + rect.h * zoom
-  const visibleWidth = panel.hidden ? width :
-    Math.min(width, panel.getBoundingClientRect().left - canvas.getBoundingClientRect().left)
+  const visibleWidth = visibleCanvasWidth()
   if (visibleWidth < 32 || left >= visibleWidth || top > height || left + rect.w * zoom < 0 || bottom < 0) return
   floating.style.maxWidth = visibleWidth + 'px'
   floating.hidden = false
@@ -308,6 +308,8 @@ function moveTextInput(direct) {
     input.removeAttribute('aria-describedby')
     input.removeAttribute('aria-keyshortcuts')
   } else {
+    canvas.classList.remove('text-select')
+    for (const property of ['left','top','font-size']) input.style.removeProperty(property)
     input.setAttribute('aria-describedby', 'textTarget')
     input.setAttribute('aria-keyshortcuts', 'Control+Shift+Enter')
   }
@@ -315,31 +317,16 @@ function moveTextInput(direct) {
   input.scrollTop = scrollTop
 }
 
-function positionInlineEditor() {
-  if (inlineEditor.hidden) return
-  const item = items.find(i => i.id === input.dataset.id)
-  if (!item) return
-  const { x, y, w, h } = box(item)
-  const view = camera.view
-  const margin = 4
-  const editorWidth = Math.min(Math.max(w * view.zoom, 208), 500, Math.max(0, width - margin * 2))
-  inlineEditor.style.width = editorWidth + 'px'
-  const left = width / 2 + (x + w / 2 - view.x) * view.zoom - editorWidth / 2
-  const editorHeight = inlineEditor.offsetHeight
-  const top = height / 2 + (y + h / 2 - view.y) * view.zoom - editorHeight / 2
-  inlineEditor.style.left = Math.max(margin, Math.min(left, width - editorWidth - margin)) + 'px'
-  inlineEditor.style.top = Math.max(margin, Math.min(top, height - editorHeight - margin)) + 'px'
-}
-
 function openPanelText(focus = input) {
   moveTextInput(false)
   showPanel('rightToggle', true)
   if (body.classList.contains('focus')) body.classList.add('peek')
   focus.focus()
+  refresh()
 }
 
-function editCard(hit=objects()[0], direct=true) {
-  if(!writableText(hit)||fullyLocked(hit)) return
+function editCard(hit=objects()[0], direct=true, pointer) {
+  if(composing||!writableText(hit)||fullyLocked(hit)) return
   if(draftEdited&&input.dataset.id!==hit.id) return continueTextDraft()
   const resume = draftEdited && input.dataset.id === hit.id
   selected.clear()
@@ -347,10 +334,15 @@ function editCard(hit=objects()[0], direct=true) {
   showEditing()
   if (direct) {
     if (narrow.matches) showPanel('rightToggle', false)
+    inlineDraftId = hit.id
     moveTextInput(true)
-    positionInlineEditor()
     input.focus({ preventScroll: true })
-    if (!resume) input.setSelectionRange(input.value.length, input.value.length)
+    if (!resume && pointer) {
+      const editing = prepareInlineText(items)
+      const {row,stop} = textHit(pointer,editing)
+      selectInlineText(editing,row,stop.offset)
+    } else if (!resume) input.setSelectionRange(input.value.length, input.value.length)
+    revealTextCaret = true
   } else {
     openPanelText()
     if (!resume) input.select()
@@ -366,12 +358,12 @@ function continueTextDraft() {
 byId('showTextFormatting').onclick = () => openPanelText(input.disabled ? byId('discardTextDraft') : byId('rich-font'))
 
 canvas.ondblclick = e => {
-  const child=hitAt(e)
+  const child=hitAt(e,true)
   if(tool==='V'&&child?.groupId) {
     selectItems([child])
     refresh()
   }
-  if (tool === 'V' && writableText(child)) editCard(child)
+  if (tool === 'V' && writableText(child) && (inlineEditor.hidden || child.id!==inlineDraftId)) editCard(child,true,e)
 }
 function openPointerContext(e) {
   if (drag || motion || gesture) return

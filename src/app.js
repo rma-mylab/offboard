@@ -27,9 +27,13 @@ for (const area of items.filter(item => item.type === 'area'))
 let width, height, frame, drag, wheelStart, timer
 function render() {
   frame = null
-  paint(ctx, paintOrder(scene()), camera.view, width, height, {
+  if (!motion && !gesture && !drag && !wheelStart) updatePanels()
+  const entries = paintOrder(scene())
+  inlineText = prepareInlineText(entries)
+  keepTextCaretVisible(inlineText)
+  paint(ctx, entries, camera.view, width, height, {
     background: byId('background').value, guide: byId('guide').value,
-    selected, hover, editingText: inlineEditor.hidden ? undefined : input.dataset.id,
+    selected, hover, editingText: inlineText,
     moving: !!(drag?.started || wheelStart)
   })
   overlay()
@@ -48,7 +52,6 @@ function render() {
   byId('selection').disabled = !selected.size
   showSaveState()
   if (motion || gesture || drag || wheelStart) floating.hidden = true
-  else updatePanels()
   positionInlineEditor()
 }
 
@@ -115,6 +118,7 @@ canvas.addEventListener('wheel', event => {
   if (target.zoom === camera.view.zoom) return
   wheelStart ??= camera.view
   camera.view = target
+  if (!inlineEditor.hidden && document.activeElement===input) revealTextCaret = true
   clearTimeout(timer)
   timer = setTimeout(finishWheel, 150)
   refresh()
@@ -158,11 +162,12 @@ window.addEventListener('blur', () => {
 })
 
 canvas.onpointerdown = e => {
-  if (motion || gesture || drag) return
+  if (motion || gesture || drag || textDrag || composing) return
   const right = e.button === 2 && e.pointerType === 'mouse'
   if (e.button > 1 && !right) return
   e.preventDefault()
   finishWheel()
+  if (beginTextSelection(e)) return
   if (!right) canvas.focus({ preventScroll: true })
   if (right || tool === 'H' || e.button === 1 || canvas.classList.contains('pan')) {
     drag = { id: e.pointerId, start: camera.view, x: e.clientX, y: e.clientY, right, started: !right }
@@ -171,8 +176,8 @@ canvas.onpointerdown = e => {
     return
   }
   if (tool === 'F' || kinds[tool] || tool === 'E') return beginDrawing(e)
-  const hit = hitAt(e)
-  if (tool === 'T' && writableText(hit)) return editCard(hit)
+  const hit = hitAt(e,tool==='T')
+  if (tool === 'T' && writableText(hit)) return editCard(hit,true,e)
   if (tool === 'T' || tool === 'S') return newText(cursorPoint(e),tool==='S')
   if (tool === 'I') return chooseImages(null, cursorPoint(e))
   if (tool !== 'V') {
@@ -183,6 +188,8 @@ canvas.onpointerdown = e => {
   refresh()
 }
 canvas.onpointermove = e => {
+  if (moveTextSelection(e)) return
+  canvas.classList.toggle('text-select', !drag && !motion && overInlineText(e))
   if(motion?.id===e.pointerId) return moveMotion(e)
   if (!drag && (gesture || tool === 'E')) return moveDrawing(e)
   if(!drag&&['L','A','both'].includes(byId('kind').value)) {
@@ -195,6 +202,7 @@ canvas.onpointermove = e => {
 }
 canvas.onpointerleave = () => { hover = null; hints=[]; refresh() }
 canvas.onpointerup = e => {
+  if (endTextSelection(e)) return
   if(motion?.id===e.pointerId) { moveMotion(e); stopMotion(false) }
   if (gesture?.id === e.pointerId) {
     moveDrawing(e)
@@ -208,6 +216,7 @@ canvas.onpointerup = e => {
   }
 }
 canvas.onpointercancel = canvas.onlostpointercapture = e => {
+  if (endTextSelection(e)) return
   if(motion?.id===e.pointerId) stopMotion(true)
   if (gesture?.id === e.pointerId) finishDrawing(true)
   if (drag?.id === e.pointerId) endDrag(true)
@@ -218,8 +227,9 @@ function commit() {
   if(!memo||fullyLocked(memo)||motion||gesture||drag) return
   if(composing) return
   const direct = !inlineEditor.hidden
+  inlineDraftId = undefined
   if (direct) moveTextInput(false)
-  applyText(memo)
+  if (draftEdited) applyText(memo)
   syncBoard({ textApplied: true })
   if (['T','S'].includes(tool)) completeTool()
   if(direct||memo.type==='sticky') canvas.focus({ preventScroll: true })
@@ -234,6 +244,8 @@ document.addEventListener('compositionstart', () => { composing = true })
 document.addEventListener('compositionend', () => { composing = false })
 input.addEventListener('keydown', event => {
   if (event.isComposing || composing || event.keyCode === 229) return
+  if (textHistoryKey(event)) return
+  moveInlineCaret(event)
   if (event.key === 'Enter' && event.ctrlKey && event.shiftKey && inlineEditor.hidden) {
     event.preventDefault()
     const color = byId('rich-color')
@@ -258,6 +270,7 @@ input.addEventListener('keydown', event => {
 function cancelText() {
   if (composing) return
   const direct = !inlineEditor.hidden
+  inlineDraftId = undefined
   moveTextInput(false)
   loadText(board.get(input.dataset.id))
   if (!direct || tool === 'T' || tool === 'S') cancelTool()

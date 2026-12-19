@@ -408,6 +408,8 @@ for (const channel of ['chrome', 'msedge']) {
       })
       await t.test('キャンバス上の文字編集と右ドラッグ', () => directEditingTest(page))
       await page.reload()
+      await t.test('表示位置での範囲選択・部分書式・IME・ロック', () => inlineTextAcceptance(page, context))
+      await page.reload()
       await t.test('PNGの6範囲・寸法・ZIPと印刷・PDF', () => outputAcceptance(page, channel))
       await page.reload()
       await t.test('プレゼンテーションの順序・フィット・編集保護', () => presentationAcceptance(page))
@@ -1565,6 +1567,180 @@ async function directEditingTest(page) {
     await page.locator('#draw').click()
     assert.equal(await saved(), '書式へ移す草稿')
     assert.ok(await page.evaluate(() => board.get(card.id).rich.base.bold))
+  } finally {
+    await page.setViewportSize(viewport)
+  }
+}
+
+async function inlineTextAcceptance(page, context) {
+  const canvas = page.locator('main > canvas')
+  const editor = page.locator('#inlineEditor')
+  const input = page.locator('#boardTextInput')
+  const panel = page.locator('#properties')
+  const entries = await page.evaluate(() => {
+    const base = {...initialStyle,size:20,color:'#172554'}
+    const bold = {...base,bold:true,color:'#b91c1c',underline:true}
+    const rich = {base,box:{align:'right',vertical:'bottom',padding:12},runs:[
+      {start:0,end:2,style:base},{start:2,end:4,style:bold},{start:4,end:9,style:base}
+    ]}
+    const text = 'あいうえおかきくけ'
+    const memo = {...board.get(card.id),w:140,x:-170,y:-90,text,rich}
+    const make = (type, fields) => board.create(type,{w:155,h:88,text,rich,...fields})
+    const added = [
+      make('sticky',{z:3,x:45,y:-115,paper:'#fff2ad'}),
+      make('text',{z:4,x:45,y:18}),
+      make('drawing',{z:5,kind:'R',format:defaults,x:-170,y:26,angle:18}),
+      make('drawing',{z:6,kind:'L',format:defaults,x:-110,y:155,w:220,h:0,angle:-13,
+        points:[{x:-110,y:155},{x:110,y:155}]})
+    ]
+    commitScene({update:[memo],add:added})
+    syncBoard()
+    return [memo,...added].map(i=>i.id)
+  })
+  const saved = id => page.evaluate(id => board.get(id).text,id)
+  const point = (id, row, index) => canvas.evaluate((el,{id,row,index}) => {
+    const item = board.get(id)
+    const line = textLayout(ctx,item,expandText(item)).lines[row]
+    const p = screenTextPoint(item,line.x+line.stops[index].x,line.y+line.h/2)
+    const rect = el.getBoundingClientRect()
+    return {x:rect.left+p.x,y:rect.top+p.y}
+  },{id,row,index})
+  const open = async (id,row=0,index=2) => {
+    const p = await point(id,row,index)
+    await page.mouse.dblclick(p.x,p.y)
+  }
+  const range = () => input.evaluate(el=>[el.selectionStart,el.selectionEnd])
+  const original = 'あいうえおかきくけ'
+  const [cardId,stickyId,textId] = entries
+  await page.locator('#closePanel').click()
+  await open(cardId)
+  await editor.waitFor()
+  assert.deepEqual(await range(),[2,2])
+  const first = await point(cardId,0,2), last = await point(cardId,0,4)
+  await page.mouse.move(first.x,first.y)
+  await page.mouse.down()
+  await page.mouse.move(last.x,last.y,{steps:5})
+  await page.mouse.up()
+  assert.deepEqual(await range(),[2,4])
+  await page.keyboard.insertText('漢字')
+  assert.equal(await input.inputValue(),'あい漢字おかきくけ')
+  assert.equal(await saved(cardId),original)
+  await input.press('Control+z')
+  assert.equal(await input.inputValue(),original)
+  assert.deepEqual(await range(),[2,4])
+  await input.press('Control+y')
+  assert.equal(await input.inputValue(),'あい漢字おかきくけ')
+  await input.press('End')
+  await input.press('ArrowDown')
+  assert.deepEqual(await range(),[9,9])
+  await open(stickyId)
+  assert.equal(await input.getAttribute('data-id'),cardId)
+  assert.equal(await input.inputValue(),'あい漢字おかきくけ')
+  await input.press('Enter')
+  assert.deepEqual(await page.evaluate(id=>board.get(id).rich.runs.map(({start,end,style})=>[start,end,!!style.bold]),cardId),
+    [[0,2,false],[2,4,true],[4,9,false]])
+  await page.locator('#undo').click()
+  assert.equal(await saved(cardId),original)
+  await page.locator('#redo').click()
+  assert.equal(await saved(cardId),'あい漢字おかきくけ')
+
+  await page.evaluate(id=>{
+    commitScene({update:[{...board.get(id),lock:'position'}]})
+    syncBoard()
+  },stickyId)
+  await open(stickyId)
+  await input.press('Control+End')
+  const ime = await context.newCDPSession(page)
+  try {
+    await ime.send('Input.imeSetComposition',{text:'にほん',selectionStart:3,selectionEnd:3})
+    assert.equal(await input.inputValue(),original+'にほん')
+    // 変換時のEnter/Escは草稿の反映・破棄を起こさない。
+    for(const key of ['Enter','Escape']) await input.dispatchEvent('keydown',{key,isComposing:true})
+    assert.equal(await saved(stickyId),original)
+    await ime.send('Input.imeSetComposition',{text:'',selectionStart:0,selectionEnd:0})
+    assert.equal(await input.inputValue(),original)
+    assert.equal(await page.evaluate(()=>draftEdited),false)
+    await ime.send('Input.imeSetComposition',{text:'にほん',selectionStart:3,selectionEnd:3})
+    await ime.send('Input.insertText',{text:'日本'})
+    assert.equal(await input.inputValue(),original+'日本')
+    await input.press('Control+z')
+    assert.equal(await input.inputValue(),original)
+    await input.press('Control+y')
+    await input.press('Shift+Enter')
+    await page.keyboard.insertText('追記')
+    await input.press('Enter')
+    assert.equal(await saved(stickyId),original+'日本\n追記')
+    assert.equal(await page.evaluate(id=>board.get(id).h,stickyId),88)
+  } finally {
+    await ime.detach()
+  }
+
+  await open(textId)
+  await input.press('Shift+ArrowRight')
+  await page.locator('#showTextFormatting').click()
+  assert.ok(await panel.isVisible())
+  assert.deepEqual(await range(),[2,3])
+  await page.locator('#rich-italic').check()
+  assert.equal(await page.evaluate(() => prepareInlineText(items).layout.lines[0].glyphs.some(g=>g.s.italic)),true)
+  await page.locator('#draw').click()
+  await page.locator('#closePanel').click()
+  await page.evaluate(id=>{
+    commitScene({update:[{...board.get(id),lock:'full'}]})
+    syncBoard()
+  },textId)
+  await open(textId)
+  assert.ok(!(await editor.isVisible()))
+
+  for(const id of entries.slice(3)) {
+    await open(id)
+    assert.equal(await input.getAttribute('data-id'),id)
+    assert.deepEqual(await range(),[2,2])
+    await input.press('Shift+Enter')
+    assert.equal(await input.inputValue(),'あい\nうえおかきくけ')
+    await input.press('Escape')
+    assert.equal(await saved(id),original)
+  }
+
+  const legacy = await page.evaluate(()=>{
+    const item=board.create('card',{z:7,x:-45,y:-192,w:120,h:55,text:'旧カード',ink:'#166534'})
+    commitScene({add:[item]})
+    syncBoard()
+    const p=screenTextPoint(item,item.x+item.w/2,item.y+item.h/2), rect=canvas.getBoundingClientRect()
+    return {id:item.id,x:p.x+rect.left,y:p.y+rect.top}
+  })
+  await page.mouse.dblclick(legacy.x,legacy.y)
+  await input.press('End')
+  await page.keyboard.insertText('追記')
+  await input.press('Enter')
+  assert.equal(await saved(legacy.id),'旧カード追記')
+  assert.deepEqual(await page.evaluate(id=>[board.get(id).ink,board.get(id).rich],legacy.id),['#166534',undefined])
+
+  const viewport = page.viewportSize()
+  try {
+    await page.setViewportSize({width:390,height:740})
+    await page.waitForFunction(()=>narrow.matches && width===canvas.getBoundingClientRect().width)
+    await page.evaluate(id=>{
+      const item=board.get(id), line=textLayout(ctx,item,expandText(item)).lines[0]
+      camera.view={x:line.x+line.stops[0].x+width/4-7,y:line.y+height/4-11,zoom:2}
+      refresh()
+    },cardId)
+    await page.waitForFunction(()=>frame===null)
+    await open(cardId,0,0)
+    await editor.waitFor()
+    await input.press('End')
+    await page.waitForFunction(()=>frame===null)
+    assert.ok(!(await panel.isVisible()))
+    const surface=await canvas.boundingBox()
+    for(const target of [input,editor.locator('.text-actions')]) {
+      const rect=await target.boundingBox()
+      assert.ok(rect.x>=surface.x && rect.x+rect.width<=surface.x+surface.width+.5)
+      assert.ok(rect.y>=surface.y && rect.y+rect.height<=surface.y+surface.height+.5)
+    }
+    const anchor=await page.evaluate(()=>{
+      const {item,row,stop}=inlineText
+      return screenTextPoint(item,row.x+stop.x,row.y+row.h/2)
+    })
+    assert.ok(anchor.x>0 && anchor.x<surface.width && anchor.y>0 && anchor.y<surface.height)
   } finally {
     await page.setViewportSize(viewport)
   }

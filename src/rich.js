@@ -3,8 +3,10 @@ const stickyGrip=i=>turn(i,{x:i.x+i.w,y:i.y+i.h})
 const paperColors=['#fff2ad','#ffcedd','#c8f3dc','#cce6ff','#e1d4ff']
 const initialStyle={font:'sans-serif',size:18,color:'#1e293b',spacing:1.4,indent:0,list:''}
 const initialBox={align:'center',vertical:'middle',padding:8}
-let draftText, marks, baseStyle, boxStyle, paper, shape, lastSticky
+let draftText, marks, baseStyle, loadedTextBase, boxStyle, paper, shape, lastSticky
 let draftEdited = false, draftChange = 0
+let beforeTextInput, compositionBackup
+const textPast = [], textFuture = []
 const controls=new Map()
 const paragraphs=['spacing','indent','list']
 
@@ -17,9 +19,14 @@ function expandText(i) {
 function loadText(i={}) {
   if (draftEdited) draftChange++
   draftEdited = false
+  textPast.length = textFuture.length = 0
+  compositionBackup = beforeTextInput = undefined
+  inlineAffinity = preferredTextX = null
   draftText=input.value=i.text||''
-  marks=expandText(i)
-  baseStyle=i.rich?.base||{...initialStyle,color:i.ink||initialStyle.color}
+  const legacy=i.type==='card'&&i.text&&!i.rich
+  loadedTextBase=baseStyle=i.rich?.base||(legacy ?
+    {...initialStyle,size:21,bold:true,color:i.ink||'#1e40af'} : {...initialStyle,color:i.ink||initialStyle.color})
+  marks=i.rich ? expandText(i) : Array(draftText.length).fill(baseStyle)
   boxStyle=i.rich?.box||initialBox
   paper=i.paper||paperColors[0]
   shape=''
@@ -40,40 +47,88 @@ function textRangeColors() {
   if (start !== end) return marks.slice(start, end).map(style => style.color)
   return [baseStyle.color, ...marks.map(style => style.color)]
 }
-input.addEventListener('select',showStyle)
-input.addEventListener('click',showStyle)
-input.addEventListener('keyup',showStyle)
-let editStart
-input.onbeforeinput=e=>{
-  if(composing&&e.inputType==='insertLineBreak') e.preventDefault()
-  editStart=input.selectionStart
-}
-input.oninput=()=>{
-  const next=input.value
-  if (next !== draftText) {
-    const wasEdited=draftEdited
-    draftEdited = true
-    draftChange++
-    if(!wasEdited) showTextDraftStatus(items.find(i=>i.id===input.dataset.id))
-    showSaveState()
+for (const event of ['select','click','keyup','selectionchange','focus','blur']) input.addEventListener(event,()=>{
+  if (event!=='blur') showStyle()
+  if (!inlineEditor.hidden) {
+    if (event==='keyup' && document.activeElement===input) revealTextCaret = true
+    refresh()
   }
-  let a=0,b=draftText.length,c=next.length
-  while(a<(editStart??b)&&a<b&&a<c&&draftText[a]===next[a]) a++
-  while(b>a&&c>a&&draftText[b-1]===next[c-1]) { b--; c-- }
+})
+
+function textSnapshot() {
+  return {text:draftText,marks:marks.slice(),baseStyle,boxStyle,paper,shape,edited:draftEdited,
+    start:input.selectionStart,end:input.selectionEnd,direction:input.selectionDirection}
+}
+
+function updateTextDraft(edited=true) {
+  draftEdited = edited
+  draftChange++
+  showTextDraftStatus(items.find(i=>i.id===input.dataset.id))
+  showSaveState()
+  showStyle()
+  if (inlineDraftId===input.dataset.id) refresh()
+}
+
+function rememberText(snapshot) {
+  textPast.push(snapshot)
+  if(textPast.length>100) textPast.shift()
+  textFuture.length=0
+}
+
+function travelText(forward) {
+  const from=forward?textFuture:textPast,to=forward?textPast:textFuture
+  if(!from.length || composing || input.disabled || document.querySelector('dialog[open]') || !outputPicker.hidden) return
+  to.push(textSnapshot())
+  const next=from.pop()
+  ;({marks,baseStyle,boxStyle,paper,shape}=next)
+  input.value=draftText=next.text
+  input.setSelectionRange(next.start,next.end,next.direction)
+  inlineAffinity = preferredTextX = null
+  revealTextCaret = !inlineEditor.hidden
+  updateTextDraft(next.edited)
+}
+
+function textHistoryKey(e) {
+  if (!(e.ctrlKey||e.metaKey) || e.altKey || !['z','y'].includes(e.key.toLowerCase())) return false
+  e.preventDefault()
+  travelText(e.shiftKey||e.key.toLowerCase()==='y')
+  return true
+}
+
+input.onbeforeinput=e=>{
+  if (e.inputType==='historyUndo'||e.inputType==='historyRedo') {
+    e.preventDefault()
+    travelText(e.inputType==='historyRedo')
+    return
+  }
+  if(composing&&e.inputType==='insertLineBreak') return e.preventDefault()
+  beforeTextInput = compositionBackup || textSnapshot()
+}
+input.oninput=e=>{
+  const next=input.value
+  const snapshot=compositionBackup||beforeTextInput||textSnapshot()
+  beforeTextInput=undefined
+  const previous=snapshot.text
+  if(next===draftText) return
+  if(!compositionBackup) rememberText(snapshot)
+  let a=0,b=previous.length,c=next.length
+  const start=e.inputType?.endsWith('Backward') ? input.selectionStart : snapshot.start
+  const end=e.inputType?.endsWith('Forward') ? snapshot.end+previous.length-next.length : snapshot.end
+  while(a<start&&a<b&&a<c&&previous[a]===next[a]) a++
+  while(b>Math.max(a,end)&&c>a&&previous[b-1]===next[c-1]) { b--; c-- }
   // 強調範囲の境界に挿入する文字には通常書式を使う。
+  marks=snapshot.marks.slice()
   const left=marks[a-1],right=marks[a]
   const style=b>a?right||baseStyle:left===right?left||baseStyle:baseStyle
   marks.splice(a,b-a,...Array(c-a).fill(style))
   draftText=next
-  editStart=undefined
-  showStyle()
+  inlineAffinity = preferredTextX = null
+  revealTextCaret = !inlineEditor.hidden
+  updateTextDraft()
 }
 function formatText(key,value) {
-  const wasEdited=draftEdited
-  draftEdited = true
-  draftChange++
-  if(!wasEdited) showTextDraftStatus(items.find(i=>i.id===input.dataset.id))
-  showSaveState()
+  if (input.disabled || composing) return
+  rememberText(textSnapshot())
   let a=input.selectionStart,b=input.selectionEnd
   if(a===b) { a=0; b=draftText.length }
   if(paragraphs.includes(key)) {
@@ -88,7 +143,7 @@ function formatText(key,value) {
     if(!a&&b===draftText.length) baseStyle={...baseStyle,[key]:value}
     for(let j=a;j<b;j++) marks[j]={...marks[j],[key]:value}
   }
-  showStyle()
+  updateTextDraft()
 }
 function indentText(delta) {
   formatText('indent',Math.min(8,Math.max(0,Number(controls.get('indent').value)+delta)))
@@ -154,6 +209,10 @@ controls.get('paper').setAttribute('list',colors.id)
 byId('rich').append(colors)
 
 function applyText(i) {
+  if (usesLegacyCardText(i)) {
+    if (draftText!==i.text) commitScene({update:[{...i,text:draftText}]})
+    return
+  }
   const runs=[]
   let previous
   for(const [start,style] of marks.entries()) {
@@ -173,6 +232,11 @@ function applyText(i) {
   }
   if(JSON.stringify(n)!==JSON.stringify(i)) commitScene({update:[n]})
 }
+
+function usesLegacyCardText(i) {
+  return i.type==='card'&&!i.rich&&!!i.text&&!draftText.includes('\n')&&boxStyle===initialBox&&
+    baseStyle===loadedTextBase&&marks.every(style=>style===baseStyle)
+}
 function newText(p,sticky,source=lastSticky) {
   if(draftEdited) return continueTextDraft()
   const i=board.create(sticky?'sticky':'text',{...p,z:(items.at(-1)?.z??-1)+1,text:'',
@@ -190,32 +254,36 @@ function growSticky(i) {
 }
 
 const graphemes=new Intl.Segmenter('ja')
-function layoutText(c,i,draw) {
+function textLayout(c,i,editableStyles,legacy=false) {
   c.save()
-  const styles=expandText(i),base=i.rich.base
+  const styles=editableStyles||expandText(i)
+  const base=i.rich.base
   const {padding,align,vertical}=i.rich.box
   const label=linear(i.kind)
   const width=label?Math.max(i.w,180):i.w
   const center=centerOf(i)
   const lines=[]
   let offset=0,number=0,total=0
-  for(const paragraph of i.text.split('\n')) {
+  for(const paragraph of (legacy ? i.text.replaceAll('\n',' ') : i.text).split('\n')) {
     const first=styles[offset]||base
     number=first.list==='number'?number+1:0
     const prefix=number?number+'. ':first.list==='dot'?'• ':''
     const indent=first.indent*first.size
     let line
-    function nextLine() {
+    function nextLine(start) {
       line={glyphs:[],w:indent,h:first.size*first.spacing}
+      if(editableStyles) line.stops=[{offset:start,x:indent}]
       lines.push(line)
     }
-    nextLine()
+    nextLine(offset)
     for(const {segment,index} of graphemes.segment(prefix+paragraph)) {
-      const s=index<prefix.length?first:styles[offset+index-prefix.length]
-      const font=(s.italic?'italic ':'')+(s.bold?'bold ':'')+s.size+'px '+s.font
+      const generated=index<prefix.length
+      const start=offset+Math.max(0,index-prefix.length)
+      const s=generated?first:styles[start]||base
+      const font=legacy?'600 21px system-ui':(s.italic?'italic ':'')+(s.bold?'bold ':'')+s.size+'px '+s.font
       c.font=font
       const w=c.measureText(segment).width
-      if(line.glyphs.length&&line.w+w>width-padding*2) nextLine()
+      if(!legacy&&line.glyphs.length&&line.w+w>width-padding*2) nextLine(start)
       const prev=line.glyphs.at(-1)
       if(prev&&prev.s===s) {
         prev.segment+=segment
@@ -223,45 +291,70 @@ function layoutText(c,i,draw) {
       } else line.glyphs.push({segment,font,s,w,x:line.w})
       line.w+=w
       line.h=Math.max(line.h,s.size*first.spacing)
+      if(line.stops) {
+        if(generated) line.stops[0].x=line.w
+        else line.stops.push({offset:start+segment.length,x:line.w})
+      }
     }
+    line.breakAfter=offset+paragraph.length<i.text.length
     offset+=paragraph.length+1
   }
   for(const l of lines) total+=l.h
   let y=label?center.y-total/2:vertical==='top'?i.y+padding:
     vertical==='bottom'?i.y+i.h-padding-total:center.y-total/2
-  if(draw) {
-    c.textAlign='left'
-    c.textBaseline='middle'
-    if(!label) {
-      c.beginPath()
-      c.rect(i.x,i.y,i.w,i.h)
-      c.clip()
+  for(const line of lines) {
+    if(legacy && line.glyphs.length) {
+      c.font=line.glyphs[0].font
+      const measured=c.measureText(line.glyphs[0].segment).width
+      line.scale=Math.min(1,Math.max(1,i.w-32)/measured)
+      const scale=line.w ? measured*line.scale/line.w : 1
+      for(const stop of line.stops) stop.x*=scale
+      line.w=measured*line.scale
     }
-    for(const l of lines) {
-      const left=align==='left'?center.x-width/2+padding:
-        align==='right'?center.x+width/2-padding-l.w:center.x-l.w/2
-      const mid=y+l.h/2
-      if(label) {
-        c.fillStyle='white'
-        c.fillRect(left,y,l.w,l.h)
-      }
-      for(const g of l.glyphs) {
-        const {s,w}=g,x=left+g.x
-        c.font=g.font
-        if(s.marker) {
-          c.fillStyle=s.marker
-          c.fillRect(x,y,w,l.h)
-        }
-        c.fillStyle=s.color
-        c.fillText(g.segment,x,mid)
-        if(s.underline) c.fillRect(x,mid+s.size*.48,w,1)
-        if(s.strike) c.fillRect(x,mid,w,1)
-      }
-      y+=l.h
+    line.x=align==='left'?center.x-width/2+padding:
+      align==='right'?center.x+width/2-padding-line.w:center.x-line.w/2
+    line.y=y
+    y+=line.h
+  }
+  c.restore()
+  return {lines,height:total+2*padding,label}
+}
+
+function layoutText(c,i,draw,editing) {
+  const layout=editing?.layout||textLayout(c,i)
+  if(!draw) return layout.height
+  c.save()
+  c.textAlign='left'
+  c.textBaseline='middle'
+  if(!layout.label&&!editing?.overflow) {
+    c.beginPath()
+    c.rect(i.x,i.y,i.w,i.h)
+    c.clip()
+  }
+  for(const line of layout.lines) {
+    const {x,y,w,h}=line,mid=y+h/2
+    if(layout.label&&w) {
+      c.fillStyle='white'
+      c.fillRect(x,y,w,h)
+    }
+    for(const g of line.glyphs) {
+      if(!g.s.marker) continue
+      c.fillStyle=g.s.marker
+      c.fillRect(x+g.x,y,g.w,h)
+    }
+    if(editing) drawTextSelection(c,line,editing)
+    for(const g of line.glyphs) {
+      const {s,w:glyphWidth}=g,left=x+g.x
+      c.font=g.font
+      c.fillStyle=s.color
+      if(line.scale<1) c.fillText(g.segment,left,mid,w)
+      else c.fillText(g.segment,left,mid)
+      if(s.underline) c.fillRect(left,mid+s.size*.48,glyphWidth,1)
+      if(s.strike) c.fillRect(left,mid,glyphWidth,1)
     }
   }
   c.restore()
-  return total+2*padding
+  return layout.height
 }
 input.onpaste=e=>{
   e.preventDefault()
@@ -271,21 +364,22 @@ input.onpaste=e=>{
   const a=input.selectionStart,b=input.selectionEnd
   const text=plain.replace(/\r\n?/g,'\n').slice(0,input.maxLength-input.value.length+b-a)
   if(!text) return
-  editStart=a
+  beforeTextInput=textSnapshot()
   input.setRangeText(text,a,b,'end')
   input.dispatchEvent(new Event('input',{bubbles:true}))
 }
-let compositionBackup
 input.addEventListener('compositionstart',()=>{
-  compositionBackup={text:draftText,marks:marks.slice(),edited:draftEdited}
+  compositionBackup=textSnapshot()
 })
 input.addEventListener('compositionend',()=>{
-  if(compositionBackup?.text===draftText) {
-    marks=compositionBackup.marks
-    draftEdited=compositionBackup.edited
-    showTextDraftStatus(items.find(i=>i.id===input.dataset.id))
-    showSaveState()
+  const snapshot=compositionBackup
+  compositionBackup=beforeTextInput=undefined
+  if (!snapshot) return
+  if(snapshot.text===draftText) {
+    marks=snapshot.marks
+    updateTextDraft(snapshot.edited)
+  } else {
+    rememberText(snapshot)
+    refresh()
   }
-  compositionBackup=null
-  showStyle()
 })
