@@ -408,6 +408,8 @@ for (const channel of ['chrome', 'msedge']) {
       await page.reload()
       await t.test('PNGの6範囲・寸法・ZIPと印刷・PDF', () => outputAcceptance(page, channel))
       await page.reload()
+      await t.test('プレゼンテーションの順序・フィット・編集保護', () => presentationAcceptance(page))
+      await page.reload()
       await t.test('ツールの固定・連続使用・入力保護', () => toolKeys(page))
       await t.test('集中モードと全画面', () => displayModes(page))
       await t.test('共通の画面部品と狭幅メニュー', () => layout(page))
@@ -1081,6 +1083,155 @@ async function selectionPanelTest(page) {
   await page.locator('#rightToggle').click()
   assert.ok(await op('paste').isVisible())
   assert.ok(await page.locator('.panelBody').evaluate(el => el.scrollWidth <= el.clientWidth))
+}
+
+async function presentationAcceptance(page) {
+  const setup = page.locator('#presentationSetup')
+  const stage = page.locator('#presentationStage')
+  const surface = page.locator('#presentationSurface')
+  const projection = page.locator('#presentationCanvas')
+  const laser = page.locator('#presentationLaser')
+  const position = page.locator('#presentationPosition')
+  const entry = page.locator('#presentationOpen')
+  const viewport = page.viewportSize()
+  await page.waitForFunction(() => recoveryReady)
+  await page.evaluate(() => {
+    const extra = board.create('area', { z:3, x:-200, y:500, w:160, h:100, text:'投影しないエリア' })
+    commitScene({ add:[extra], update:[
+      {...board.get(home.id),fill:'#f7b9b9',transparency:0},
+      {...board.get(notes.id),fill:'#b9f7ca',transparency:0}
+    ], preserve:true })
+    syncBoard()
+  })
+  await page.locator('main > canvas').click()
+  await page.locator('#boardTextInput').fill('発表前の草稿')
+  await page.locator('#plus').click()
+  await page.waitForFunction(() => frame === null)
+  const editingState = () => page.evaluate(() => ({
+    items:board.snapshot(), revision:board.revision, undo:board.canUndo, redo:board.canRedo,
+    settings:currentOfbdSettings(), saveVersion:manualSaveVersion(),
+    past:camera.past, future:camera.future, tool, selection:[...selected],
+    draft:input.value, edited:draftEdited
+  }))
+  const original = await editingState()
+  const exportBytes = async () => Buffer.from(await page.evaluate(async () => {
+    const blob = await encodeOfbd(board.snapshot(), currentOfbdSettings())
+    return Array.from(new Uint8Array(await blob.arrayBuffer()))
+  }))
+  const beforeSave = await exportBytes()
+
+  await entry.click()
+  await setup.getByRole('checkbox', {name:'投影しないエリア'}).uncheck()
+  await setup.getByRole('button', {name:'参考資料を上へ'}).click()
+  await page.locator('#presentationStart').click()
+  await stage.waitFor()
+  assert.match(await position.textContent(), /^1 \/ 2.*参考資料/)
+  assert.ok(await page.locator('#presentationPrevious').isDisabled())
+  const assertFit = async () => {
+    await page.waitForFunction(() => {
+      const width = byId('presentationSurface').getBoundingClientRect().width
+      return presentationFrame === null && Math.abs(presentationCanvas.width / Math.min(devicePixelRatio,2) - width) <= 1
+    })
+    const fitted = await projection.evaluate(canvas => {
+      const width = canvas.width, height = canvas.height
+      const pixels = canvas.getContext('2d').getImageData(0,0,width,height).data
+      let left = width, right = -1, top = height, bottom = -1
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4
+        if (pixels[i] !== 185 || pixels[i+1] !== 247 || pixels[i+2] !== 202) continue
+        left = Math.min(left,x)
+        right = Math.max(right,x)
+        top = Math.min(top,y)
+        bottom = Math.max(bottom,y)
+      }
+      return {width,height,left,right,top,bottom}
+    })
+    const {width,height,left,right,top,bottom} = fitted
+    assert.ok(left > 0 && top > 0 && right < width-1 && bottom < height-1)
+    assert.ok(Math.abs((right-left)/(bottom-top)-1.5) < .02)
+    assert.ok((right-left) / width > .9 || (bottom-top) / height > .9)
+  }
+  await assertFit()
+  await page.setViewportSize({width:440,height:670})
+  try {
+    await assertFit()
+  } finally {
+    await page.setViewportSize(viewport)
+  }
+
+  const rect = await surface.boundingBox()
+  await page.mouse.move(rect.x + 50, rect.y + 80)
+  await page.mouse.down()
+  await page.mouse.move(rect.x + 120, rect.y + 130)
+  assert.ok(await laser.isVisible())
+  assert.match(await laser.evaluate(el => el.style.transform), /translate\(120px, 130px\)/)
+  await page.mouse.up()
+  await page.keyboard.press('ArrowRight')
+  assert.match(await position.textContent(), /^2 \/ 2.*議題/)
+  assert.ok(await page.locator('#presentationNext').isDisabled())
+  assert.ok(!(await laser.isVisible()))
+  await page.keyboard.press('ArrowRight')
+  assert.match(await position.textContent(), /^2 \/ 2/)
+  await page.keyboard.press('ArrowLeft')
+  assert.match(await position.textContent(), /^1 \/ 2.*参考資料/)
+  await page.mouse.click(rect.x + 70, rect.y + 95)
+  assert.ok(await laser.isVisible())
+  await laser.waitFor({ state:'hidden' })
+
+  for (const key of ['r','Delete','Control+z','Control+s','Control+p']) await page.keyboard.press(key)
+  await stage.evaluate(el => {
+    const data = new DataTransfer()
+    data.items.add(new File(['synthetic'],'shape.png',{type:'image/png'}))
+    el.dispatchEvent(new ClipboardEvent('cut',{clipboardData:data,bubbles:true,cancelable:true}))
+    el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}))
+    el.dispatchEvent(new DragEvent('drop',{dataTransfer:data,bubbles:true,cancelable:true}))
+  })
+  assert.ok(await stage.isVisible())
+  assert.ok(!(await page.locator('#outputDialog').isVisible()))
+  assert.deepEqual(await editingState(), original)
+  assert.deepEqual(await exportBytes(), beforeSave)
+  await page.keyboard.press('Escape')
+  await stage.waitFor({state:'hidden'})
+  assert.deepEqual(await editingState(), original)
+  assert.ok(await entry.evaluate(el => el === document.activeElement))
+
+  await entry.click()
+  assert.equal(await setup.locator('li').first().getByRole('checkbox').getAttribute('type'), 'checkbox')
+  assert.match(await setup.locator('li').first().textContent(), /参考資料/)
+  assert.ok(!(await setup.getByRole('checkbox', {name:'投影しないエリア'}).isChecked()))
+  await page.locator('#presentationCancel').click()
+  await page.locator('#menu').click()
+  await page.locator('#fullscreen').click()
+  await page.waitForFunction(() => !!document.fullscreenElement)
+  await entry.click()
+  await page.locator('#presentationStart').click()
+  await stage.waitFor()
+  await page.evaluate(() => document.exitFullscreen())
+  await stage.waitFor({state:'hidden'})
+  assert.deepEqual(await editingState(), original)
+  await page.locator('#boardTextInput').fill('通常表示で続ける')
+  await page.locator('#draw').click()
+  assert.equal(await page.evaluate(() => board.get(card.id).text), '通常表示で続ける')
+
+  await page.evaluate(() => {
+    commitScene({update:[{...board.get(notes.id),text:'長いエリアの見出し'.repeat(60)}],preserve:true})
+    syncBoard()
+  })
+  await page.setViewportSize({width:360,height:560})
+  try {
+    await entry.click()
+    await page.locator('#presentationStart').click()
+    await page.waitForFunction(() => presentationFrame === null)
+    const projected = await surface.boundingBox()
+    const screen = await stage.boundingBox()
+    assert.equal(projected.x, screen.x)
+    assert.equal(projected.width, screen.width)
+    assert.ok(projected.height > 400)
+    await page.locator('#presentationEnd').click()
+    await stage.waitFor({state:'hidden'})
+  } finally {
+    await page.setViewportSize(viewport)
+  }
 }
 
 async function outputAcceptance(page, channel) {

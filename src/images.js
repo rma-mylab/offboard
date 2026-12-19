@@ -44,6 +44,7 @@ async function syncImageBitmaps() {
           imageBitmaps.set(asset, bitmap)
           refresh()
           scheduleOutputPreview()
+          schedulePresentationRender()
         } else bitmap.close()
       } catch {
         failed.add(asset)
@@ -194,7 +195,8 @@ function setupImages() {
   })
   const boardClipboard = 'application/x-offboard-selection'
   const clipboardOwner = crypto.randomUUID()
-  const onBoard = e => !e.defaultPrevented && !dialog.open && !composing && !contextOpen() && !editable(e.target)
+  const onBoard = e => !e.defaultPrevented && !dialog.open && !presentationOpen() &&
+    !composing && !contextOpen() && !editable(e.target)
   for (const action of ['copy', 'cut']) window.addEventListener(action, e => {
     if (!onBoard(e) || tool !== 'V' || motion || drag || gesture || !objects().length || !e.clipboardData) return
     e.preventDefault()
