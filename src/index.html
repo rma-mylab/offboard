@@ -84,13 +84,44 @@
     <section>
       <h3>選択対象</h3>
       <p id="summary">選択なし</p>
-      <label>文字色 <input id="ink" type="color" value="#1e40af"></label>
+      <p id="selectionHint">キャンバスで編集する対象を選択してください。</p>
+      <button id="openTextEditor" hidden>文字を編集</button>
+      <label hidden>文字色 <input id="ink" type="color" value="#1e40af"></label>
     </section>
+    <section id="editing"><h3>操作</h3><p id="operationScope" hidden></p><select id="basis" aria-label="整列基準"><option value="range">選択範囲</option><option value="last">最後に選択</option><option value="area">所属エリア</option></select></section>
+    <section id="dimensions" hidden><h3>位置とサイズ</h3></section>
     <section id="membershipPanel" hidden>
       <label for="membership">所属エリア</label>
       <select id="membership"></select>
     </section>
-    <section>
+    <section id="areaPanel" hidden>
+      <h3>エリア</h3>
+      <label>見出し<input data-area="text"></label>
+      <label>背景<input type="color" data-area="fill" value="#bfdbfe"></label>
+      <label>透明度<input type="range" data-area="transparency" value="100"></label>
+      <label>枠色<input type="color" data-area="border" value="#aabbd4"></label>
+      <label>太さ<input type="range" data-area="weight" min="0" max="12" value="2"></label>
+      <label>枠線<select data-area="dash"><option value="solid">実線</option><option value="dash">破線</option><option value="dot">点線</option></select></label>
+      <button id="freeze"></button><button id="clone">内部ごと複製</button>
+      <button id="drop">エリアのみ削除</button><button id="purge">内部ごと削除…</button>
+    </section>
+    <section id="imageEdit" hidden>
+      <h3>画像編集</h3>
+      <button id="imageReplace">画像を差し替え</button>
+      <button id="imageFlipX" aria-pressed="false">左右反転</button>
+      <button id="imageFlipY" aria-pressed="false">上下反転</button>
+      <label>画像の不透明度 (%) <input id="imageOpacity" type="number" min="0" max="100" step="any"></label>
+      <fieldset><legend>元画像の端から切り抜く割合 (%)</legend>
+        <label>左 <input type="number" min="0" max="99" step="any" data-crop></label>
+        <label>上 <input type="number" min="0" max="99" step="any" data-crop></label>
+        <label>右 <input type="number" min="0" max="99" step="any" data-crop></label>
+        <label>下 <input type="number" min="0" max="99" step="any" data-crop></label>
+        <button id="imageCropApply">切抜きを適用</button>
+        <button id="imageCropReset">切抜きを解除</button>
+      </fieldset>
+    </section>
+    <section id="drawingSettings">
+      <h3 id="drawingHeading">描画設定</h3>
       <label>描画の種類<select id="kind"></select></label>
       <div id="eraser" hidden>
         <label>消しゴム<select id="erase"><option>一筆消去</option><option>部分消去</option></select></label>
@@ -116,38 +147,13 @@
         <label>消去ロック<input id="lockPen" type="checkbox"></label>
       </div>
     </section>
-    <section id="areaPanel" hidden>
-      <h3>エリア</h3>
-      <label>見出し<input data-area="text"></label>
-      <label>背景<input type="color" data-area="fill" value="#bfdbfe"></label>
-      <label>透明度<input type="range" data-area="transparency" value="100"></label>
-      <label>枠色<input type="color" data-area="border" value="#aabbd4"></label>
-      <label>太さ<input type="range" data-area="weight" min="0" max="12" value="2"></label>
-      <label>枠線<select data-area="dash"><option value="solid">実線</option><option value="dash">破線</option><option value="dot">点線</option></select></label>
-      <button id="freeze"></button><button id="clone">内部ごと複製</button>
-      <button id="drop">エリアのみ削除</button><button id="purge">内部ごと削除…</button>
-    </section>
-    <section id="editing"><h3>オブジェクト編集</h3><select id="basis" aria-label="整列基準"><option value="range">選択範囲</option><option value="last">最後に選択</option><option value="area">所属エリア</option></select></section>
-    <section id="imageEdit" hidden>
-      <h3>画像編集</h3>
-      <button id="imageReplace">画像を差し替え</button>
-      <button id="imageFlipX" aria-pressed="false">左右反転</button>
-      <button id="imageFlipY" aria-pressed="false">上下反転</button>
-      <label>画像の不透明度 (%) <input id="imageOpacity" type="number" min="0" max="100" step="any"></label>
-      <fieldset><legend>元画像の端から切り抜く割合 (%)</legend>
-        <label>左 <input type="number" min="0" max="99" step="any" data-crop></label>
-        <label>上 <input type="number" min="0" max="99" step="any" data-crop></label>
-        <label>右 <input type="number" min="0" max="99" step="any" data-crop></label>
-        <label>下 <input type="number" min="0" max="99" step="any" data-crop></label>
-        <button id="imageCropApply">切抜きを適用</button>
-        <button id="imageCropReset">切抜きを解除</button>
-      </fieldset>
-    </section>
     <section class="editor">
       <h3>文字編集</h3>
-      <textarea aria-label="カードの文字" placeholder="Enter で反映、Shift+Enter で改行" rows="4" maxlength="10000" autocomplete="off" spellcheck="false"></textarea>
+      <p id="textTarget"></p>
+      <textarea aria-label="カードの文字" aria-describedby="textTarget" placeholder="Enter で反映、Shift+Enter で改行" rows="4" maxlength="10000" autocomplete="off" spellcheck="false"></textarea>
       <fieldset id="rich"><legend>範囲を選択（未選択時は全文）</legend></fieldset>
       <button id="draw" class="primary">反映</button>
+      <button id="discardTextDraft" hidden>未反映の編集を取り消す</button>
     </section>
     <section>
       <h3>キャンバス</h3>
