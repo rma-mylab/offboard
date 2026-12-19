@@ -37,6 +37,9 @@
 </div>
 <div id="files" popover>
   <button id="openBoard">ボードを開く</button>
+  <button id="openBoardFallback" hidden>ファイル選択で開く</button>
+  <button id="writeBoard">ボードを保存 <small>Ctrl+S</small></button>
+  <button id="writeBoardAs">名前を付けて保存</button>
   <button id="saveBoard">ボードをダウンロード</button>
   <input id="boardFile" type="file" accept=".ofbd" hidden>
   <hr>
@@ -158,7 +161,7 @@
   <span class="divider"></span>
   <span id="activeTool"></span>
   <span id="status" role="status">起動中</span>
-  <span class="saving">開発版</span>
+  <span class="saving" id="saveState">未保存</span>
   <div class="zoom" role="group" aria-label="ズーム">
     <button id="origin" title="原点" aria-label="原点" class="icon"><svg class="i" viewBox="0 0 24 24"><path d="M12 2v5m0 10v5M2 12h5m10 0h5M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0"/></svg></button>
     <button id="selection" title="選択範囲" aria-label="選択範囲" class="icon"><svg class="i" viewBox="0 0 24 24"><path d="M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5M8 8h8v8H8z"/></svg></button>
@@ -174,6 +177,14 @@
   <p>画面部品・SVGアイコンの一部は組織・業務遷移図メーカー v2.1.1 より改変利用。<br>Copyright (c) 2026 R.Matsu（以下と同じ MIT License）</p>
   <pre>@@license@@</pre>
   <button id="close" type="button">閉じる</button>
+</dialog>
+<dialog id="downloadConfirmation" aria-labelledby="downloadHeading">
+  <h2 id="downloadHeading">ダウンロード保存の確認</h2>
+  <p id="downloadMessage"></p>
+  <p>保存先にファイルがあることを確認してください。</p>
+  <button id="confirmDownload" type="button">保存を確認した</button>
+  <button id="retryDownload" type="button">もう一度ダウンロード</button>
+  <button id="closeDownload" type="button" autofocus>閉じる</button>
 </dialog>
 <script>@@js@@</script>
 </body>

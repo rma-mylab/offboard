@@ -58,6 +58,10 @@ class Board {
   #items = new Map()
   #past = []
   #future = []
+  #revision = 0
+  #sequence = 0
+
+  get revision() { return this.#revision }
 
   create(type, fields = {}) {
     return { ...fields, type, id: crypto.randomUUID() }
@@ -84,6 +88,7 @@ class Board {
     this.#items = next
     this.#past = []
     this.#future = []
+    this.#revision = ++this.#sequence
   }
 
   edit({ add = [], update = [], remove = [] }) {
@@ -103,20 +108,22 @@ class Board {
     if (!changes.size) return false
     validateBoard(next)
     this.#items = next
-    this.#past.push(changes)
+    this.#past.push({ changes, before: this.#revision, after: ++this.#sequence })
+    this.#revision = this.#sequence
     if (this.#past.length > 100) this.#past.shift()
     this.#future = []
     return true
   }
 
   #replay(from, to, version) {
-    const changes = from.pop()
-    if (!changes) return false
-    for (const [id, change] of changes) {
+    const entry = from.pop()
+    if (!entry) return false
+    for (const [id, change] of entry.changes) {
       if (change[version]) this.#items.set(id, change[version])
       else this.#items.delete(id)
     }
-    to.push(changes)
+    this.#revision = entry[version]
+    to.push(entry)
     return true
   }
 

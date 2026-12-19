@@ -51,7 +51,7 @@ function drawShape(c,i,zoom,chosen,hot) {
     c.setLineDash(f.dash==='破線'?[4*f.weight,3*f.weight]:f.dash==='点線'?[.01,2*f.weight]:[])
     c.stroke(path)
     c.setLineDash([])
-    if(k==='A'||k==='both') {
+    if((k==='A'||k==='both')&&points.length===2) {
       const [a,b]=points
       for(const [p,q] of k==='A'?[[a,b]]:[[a,b],[b,a]]) {
         c.save()

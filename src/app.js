@@ -42,6 +42,7 @@ function render() {
   byId('back').disabled = !(camera.past.length || wheelStart)
   byId('next').disabled = !camera.future.length || !!wheelStart
   byId('selection').disabled = !selected.size
+  showSaveState()
   if (motion || gesture || drag || wheelStart) floating.hidden = true
   else updatePanels()
 }

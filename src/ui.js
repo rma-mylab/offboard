@@ -368,8 +368,14 @@ document.addEventListener('pointermove', e => {
 })
 
 window.addEventListener('keydown', e => {
+  if (!e.defaultPrevented && !composing && !e.isComposing && e.keyCode !== 229 &&
+    (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
+    e.preventDefault()
+    saveOfbd(e.shiftKey ? 'new' : 'write')
+    return
+  }
   if (e.defaultPrevented || composing || e.isComposing || e.keyCode === 229 || dialog.open ||
-      document.querySelector(':popover-open') || e.target.isContentEditable ||
+      byId('downloadConfirmation').open || document.querySelector(':popover-open') || e.target.isContentEditable ||
       e.target.closest?.('input, select, textarea, [role="textbox"]')) return
   if (e.key === 'Escape') {
     cancelTool()
