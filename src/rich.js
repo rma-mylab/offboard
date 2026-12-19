@@ -30,9 +30,15 @@ function showStyle() {
   const style=input.selectionStart===input.selectionEnd?baseStyle:marks[input.selectionStart]||baseStyle
   for(const [key,el] of controls) {
     const value=({paper,shape,...boxStyle,...style})[key]
-    if(el.type==='checkbox') el.checked=!!value
+    if(key==='color') showColor(el, textRangeColors())
+    else if(el.type==='checkbox') el.checked=!!value
     else el.value=value??'#ffff80'
   }
+}
+function textRangeColors() {
+  const { selectionStart: start, selectionEnd: end } = input
+  if (start !== end) return marks.slice(start, end).map(style => style.color)
+  return [baseStyle.color, ...marks.map(style => style.color)]
 }
 input.addEventListener('select',showStyle)
 input.addEventListener('click',showStyle)
@@ -88,6 +94,26 @@ function indentText(delta) {
   formatText('indent',Math.min(8,Math.max(0,Number(controls.get('indent').value)+delta)))
 }
 function styleField(key,title,options,fields='textStyle') {
+  if (key === 'color') {
+    const button = document.createElement('button')
+    button.id = 'rich-color'
+    button.type = 'button'
+    button.textContent = title
+    button.title = '文字欄から Ctrl＋Shift＋Enter で開く'
+    bindColor(button, () => {
+      const memo = board.get(input.dataset.id)
+      if (!writableText(memo) || fullyLocked(memo)) return
+      const { selectionStart: start, selectionEnd: end } = input
+      return {
+        key: [memo.id, draftChange, start, end].join(','),
+        colors: textRangeColors(),
+        scope: textTargetName(memo) + (start === end ? ' の文字全体（反映前）' : ' の選択した文字（反映前）')
+      }
+    }, color => formatText('color', color))
+    byId(fields).append(button)
+    controls.set(key, button)
+    return
+  }
   const label=document.createElement('label')
   label.textContent=title
   const el=document.createElement(Array.isArray(options)?'select':'input')
@@ -106,7 +132,7 @@ styleField('font','フォント',[
   ['Yu Gothic','游ゴシック'],['Yu Mincho','游明朝'],['Arial','Arial']
 ])
 styleField('size','サイズ',{min:8,max:120})
-styleField('color','文字色','color')
+styleField('color','文字色')
 styleField('marker','マーカー','color')
 for(const [k,t] of Object.entries({bold:'太字',italic:'斜体',underline:'下線',strike:'取消線'})) styleField(k,t)
 const clearMarker=document.createElement('button')

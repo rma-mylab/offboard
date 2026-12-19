@@ -257,38 +257,15 @@ function setupDrawing() {
   }
   for(const key of Object.keys(defaults)) {
     const field=byId(key)
+    if (key === 'stroke' || key === 'fill') {
+      bindColor(field, () => drawingColorContext(key), color => applyFormat({ [key]: color }))
+      continue
+    }
     field.onchange=()=>{
       const value=field.type==='checkbox'?field.checked:field.type==='number'?
         Math.max(+field.min,Math.min(+field.max,Math.round(+field.value))):field.value
       applyFormat({[key]:value})
-      if(field.type==='color') remember(value)
     }
-  }
-  const recent=[]
-  function remember(color) {
-    if(recent.includes(color)) recent.splice(recent.indexOf(color),1)
-    recent.unshift(color)
-    swatches('recent',recent.slice(0,6))
-    recent.length=Math.min(6,recent.length)
-  }
-  function swatches(id,colors) {
-    byId(id).replaceChildren(...colors.map(color=>{
-      const button=document.createElement('button')
-      button.title=color
-      button.style.backgroundColor=color
-      button.onclick=()=>setColor(color)
-      return button
-    }))
-  }
-  function setColor(color) {
-    applyFormat({[byId('target').value]:color})
-    remember(color)
-  }
-  swatches('colors',['#172554','#2563eb','#059669','#f59e0b','#dc2626','#ffffff'])
-  byId('hex').onchange=e=>{
-    if(/^#?[0-9a-f]{6}$/i.test(e.target.value)) setColor('#'+e.target.value.slice(-6).toLowerCase())
-    else announce('HEX は6桁で入力してください')
-    e.target.value=''
   }
   byId('copyStyle').onclick=()=>{
     copied={...targets()[0].format}
@@ -304,6 +281,18 @@ function setupDrawing() {
 }
 function targets() {
   return tool==='V'?items.filter(i=>i.kind&&selected.has(i.id)):[]
+}
+function drawingColorContext(key) {
+  if (tool === 'E') return
+  const chosen = targets()
+  if (!chosen.length) return { key: tool, scope: '次の描画', colors: [preset[key]] }
+  const editable = chosen.filter(i => !fullyLocked(i))
+  if (!editable.length) return
+  return {
+    key: editable.map(i => i.id).join(','),
+    scope: '選択中の図形 ' + editable.length + ' 件' + (editable.length < chosen.length ? '（完全ロックを除く）' : ''),
+    colors: editable.map(i => i.format[key])
+  }
 }
 function applyFormat(change) {
   const update=targets().filter(i=>!fullyLocked(i)).map(i=>({...i,format:{...i.format,...change}}))
@@ -328,7 +317,8 @@ function showDrawing() {
   byId('lockPen').checked=!!i?.locked
   for(const [key,value] of Object.entries(i?.format??preset)) {
     const field=byId(key)
-    if(document.activeElement!==field||field.type!=='number')
+    if (key === 'stroke' || key === 'fill') showColor(field, drawingColorContext(key)?.colors ?? [value])
+    else if(document.activeElement!==field||field.type!=='number')
       field[typeof value==='boolean'?'checked':'value']=value
   }
 }
