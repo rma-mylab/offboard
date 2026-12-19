@@ -508,7 +508,7 @@ let preferredBasis='range'
 function setupEditing() {
   const panel=byId('editing')
   byId('basis').onchange=e=>{preferredBasis=e.target.value}
-  byId('openTextEditor').onclick=()=>input.focus()
+  byId('openTextEditor').onclick=()=>openPanelText()
   byId('discardTextDraft').onclick=()=>{
     loadText(board.get(input.dataset.id))
     canvas.focus()
@@ -611,12 +611,14 @@ function showEditing() {
     panel.hidden=!shown.size
   }
   const memo=(draftEdited&&board.get(input.dataset.id))||list.find(writableText)||items.find(o=>o.type==='card')
+  if(!inlineEditor.hidden && (input.dataset.id!==memo?.id || (!draftEdited&&!selected.has(memo?.id))))
+    moveTextInput(false)
   if(input.dataset.id!==memo?.id) {
     input.dataset.id=memo?.id||''
     loadText(memo)
   }
-  input.closest('.editor').hidden=!memo
-  byId('rich').disabled=input.disabled=byId('draw').disabled=!memo||fullyLocked(memo)
+  panelTextEditor.hidden=!memo||!inlineEditor.hidden
+  byId('applyInlineText').disabled=byId('rich').disabled=input.disabled=byId('draw').disabled=!memo||fullyLocked(memo)
   showTextDraftStatus(memo)
 }
 function showTextDraftStatus(memo) {

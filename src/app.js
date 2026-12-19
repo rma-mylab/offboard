@@ -7,7 +7,7 @@ document.addEventListener('securitypolicyviolation', () => {
 })
 const canvas = document.querySelector('canvas')
 const ctx = canvas.getContext('2d')
-const input = document.querySelector('.editor textarea')
+const input = document.getElementById('boardTextInput')
 const board = new Board()
 const home = board.create('area', { z: 0, x: -260, y: -150, w: 520, h: 300, text: '議題' })
 const notes = board.create('area', { z: 1, x: 1300, y: 400, w: 600, h: 400, text: '参考資料' })
@@ -17,6 +17,9 @@ let items = board.snapshot()
 const camera = new Camera()
 const selected = new Set()
 const byId = id => document.getElementById(id)
+const inlineEditor = byId('inlineEditor')
+const panelTextInput = byId('panelTextInput')
+const panelTextEditor = panelTextInput.closest('.editor')
 const areaList = byId('area')
 for (const area of items.filter(item => item.type === 'area'))
   areaList.add(new Option(area.text, area.id))
@@ -26,7 +29,8 @@ function render() {
   frame = null
   paint(ctx, paintOrder(scene()), camera.view, width, height, {
     background: byId('background').value, guide: byId('guide').value,
-    selected, hover, moving: !!(drag || wheelStart)
+    selected, hover, editingText: inlineEditor.hidden ? undefined : input.dataset.id,
+    moving: !!(drag?.started || wheelStart)
   })
   overlay()
   if (hover) {
@@ -45,6 +49,7 @@ function render() {
   showSaveState()
   if (motion || gesture || drag || wheelStart) floating.hidden = true
   else updatePanels()
+  positionInlineEditor()
 }
 
 function refresh() {
@@ -115,6 +120,21 @@ canvas.addEventListener('wheel', event => {
   refresh()
 }, { passive: false })
 
+const rightPanThreshold = 5
+function movePan(e) {
+  const dx = drag.x - e.clientX, dy = drag.y - e.clientY
+  if (!drag.started) {
+    if (Math.hypot(dx, dy) < rightPanThreshold) return
+    drag.started = true
+    canvas.classList.add('drag')
+    hover = null
+    hints = []
+  }
+  const center = worldAt(drag.start, dx, dy)
+  camera.view = { ...center, zoom: drag.start.zoom }
+  refresh()
+}
+
 function endDrag(cancel) {
   if (!drag) return
   if (cancel) camera.view = drag.start
@@ -138,14 +158,16 @@ window.addEventListener('blur', () => {
 })
 
 canvas.onpointerdown = e => {
-  if (motion || gesture || drag || e.button > 1) return
+  if (motion || gesture || drag) return
+  const right = e.button === 2 && e.pointerType === 'mouse'
+  if (e.button > 1 && !right) return
   e.preventDefault()
-  canvas.focus({ preventScroll: true })
   finishWheel()
-  if (tool === 'H' || e.button === 1 || canvas.classList.contains('pan')) {
-    drag = { id: e.pointerId, start: camera.view, x: e.clientX, y: e.clientY }
+  if (!right) canvas.focus({ preventScroll: true })
+  if (right || tool === 'H' || e.button === 1 || canvas.classList.contains('pan')) {
+    drag = { id: e.pointerId, start: camera.view, x: e.clientX, y: e.clientY, right, started: !right }
     canvas.setPointerCapture(e.pointerId)
-    canvas.classList.add('drag')
+    if (!right) canvas.classList.add('drag')
     return
   }
   if (tool === 'F' || kinds[tool] || tool === 'E') return beginDrawing(e)
@@ -168,9 +190,8 @@ canvas.onpointermove = e => {
     return refresh()
   }
   if (drag?.id !== e.pointerId) return
-  const center = worldAt(drag.start, drag.x - e.clientX, drag.y - e.clientY)
-  camera.view = { ...center, zoom: drag.start.zoom }
-  refresh()
+  if (drag.right && !(e.buttons & 2)) return endDrag(false)
+  movePan(e)
 }
 canvas.onpointerleave = () => { hover = null; hints=[]; refresh() }
 canvas.onpointerup = e => {
@@ -179,7 +200,12 @@ canvas.onpointerup = e => {
     moveDrawing(e)
     finishDrawing(false)
   }
-  if (drag?.id === e.pointerId) endDrag(false)
+  if (drag?.id === e.pointerId) {
+    if (drag.right) movePan(e)
+    const contextClick = drag.right && !drag.started && e.button === 2
+    endDrag(false)
+    if (contextClick) openPointerContext(e)
+  }
 }
 canvas.onpointercancel = canvas.onlostpointercapture = e => {
   if(motion?.id===e.pointerId) stopMotion(true)
@@ -189,12 +215,14 @@ canvas.onpointercancel = canvas.onlostpointercapture = e => {
 
 function commit() {
   const memo=board.get(input.dataset.id)
-  if(!memo||fullyLocked(memo)||motion||gesture) return
+  if(!memo||fullyLocked(memo)||motion||gesture||drag) return
   if(composing) return
+  const direct = !inlineEditor.hidden
+  if (direct) moveTextInput(false)
   applyText(memo)
   syncBoard({ textApplied: true })
   if (['T','S'].includes(tool)) completeTool()
-  if(memo.type==='sticky') canvas.focus()
+  if(direct||memo.type==='sticky') canvas.focus({ preventScroll: true })
   if (body.classList.contains('focus')) {
     canvas.focus()
     body.classList.remove('peek')
@@ -206,7 +234,7 @@ document.addEventListener('compositionstart', () => { composing = true })
 document.addEventListener('compositionend', () => { composing = false })
 input.addEventListener('keydown', event => {
   if (event.isComposing || composing || event.keyCode === 229) return
-  if(event.key==='Tab'&&!event.ctrlKey) {
+  if(event.key==='Tab'&&!event.ctrlKey&&inlineEditor.hidden) {
     event.preventDefault()
     indentText(event.shiftKey?-1:1)
   }
@@ -215,12 +243,23 @@ input.addEventListener('keydown', event => {
     commit()
   }
   if (event.key === 'Escape') {
-    loadText(board.get(input.dataset.id))
-    cancelTool()
-    canvas.focus()
-    body.classList.remove('peek')
+    event.preventDefault()
+    if (drag) return endDrag(true)
+    cancelText()
   }
 })
+function cancelText() {
+  if (composing) return
+  const direct = !inlineEditor.hidden
+  moveTextInput(false)
+  loadText(board.get(input.dataset.id))
+  if (!direct || tool === 'T' || tool === 'S') cancelTool()
+  canvas.focus({ preventScroll: true })
+  body.classList.remove('peek')
+  refresh()
+}
 document.querySelector('#draw').onclick = commit
+byId('applyInlineText').onclick = commit
+byId('cancelInlineText').onclick = cancelText
 const dialog = document.querySelector('dialog')
 document.querySelector('#close').onclick = () => dialog.close()

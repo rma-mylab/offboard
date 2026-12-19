@@ -402,6 +402,8 @@ for (const channel of ['chrome', 'msedge']) {
           await page.reload()
         }
       })
+      await t.test('キャンバス上の文字編集と右ドラッグ', () => directEditingTest(page))
+      await page.reload()
       await t.test('ツールの固定・連続使用・入力保護', () => toolKeys(page))
       await t.test('集中モードと全画面', () => displayModes(page))
       await t.test('共通の画面部品と狭幅メニュー', () => layout(page))
@@ -954,7 +956,9 @@ async function contextMenuTest(page) {
   await canvas.focus()
   await keys.press('Shift+F10')
   await keys.press('Enter')
-  assert.ok(await page.locator('.editor textarea').evaluate(el => document.activeElement === el))
+  const inline = page.locator('#inlineEditor textarea')
+  assert.ok(await inline.evaluate(el => document.activeElement === el))
+  await inline.press('Escape')
 
   await page.evaluate(() => {
     command('full')
@@ -1073,6 +1077,131 @@ async function selectionPanelTest(page) {
   await page.locator('#rightToggle').click()
   assert.ok(await op('paste').isVisible())
   assert.ok(await page.locator('.panelBody').evaluate(el => el.scrollWidth <= el.clientWidth))
+}
+
+async function directEditingTest(page) {
+  const canvas = page.locator('canvas')
+  const inline = page.locator('#inlineEditor')
+  const text = page.locator('#boardTextInput')
+  const panel = page.locator('#properties')
+  const menu = page.locator('#context')
+  const other = await page.evaluate(() => {
+    const item = board.create('text', { z: 3, x: 200, y: -130, w: 150, h: 64, text: '別の文字' })
+    commitScene({add:[item]})
+    syncBoard()
+    return item.id
+  })
+  const point = (x, y) => canvas.evaluate((el, {x,y}) => {
+    const {left, top} = el.getBoundingClientRect()
+    const view = camera.view
+    return {x:left+width/2+(x-view.x)*view.zoom,y:top+height/2+(y-view.y)*view.zoom}
+  }, {x,y})
+  const saved = () => page.evaluate(() => board.get(card.id).text)
+  const state = () => page.evaluate(() => ({
+    view:camera.view, views:camera.past.length, revision:board.revision,
+    selection:[...selected], tool, pinned
+  }))
+  const doubleClick = async (x, y) => {
+    const p = await point(x,y)
+    await page.mouse.dblclick(p.x,p.y)
+  }
+
+  await page.locator('#closePanel').click()
+  await doubleClick(0,0)
+  assert.ok(await inline.isVisible() && !(await panel.isVisible()))
+  assert.ok(await text.evaluate(el => el === document.activeElement && !!el.closest('#inlineEditor')))
+  await text.fill('編集中')
+  await page.locator('#plus').click()
+  await page.waitForFunction(() => camera.view.zoom > 1 && frame === null)
+  const surface = await canvas.boundingBox()
+  const editor = await inline.boundingBox()
+  assert.ok(editor.x >= surface.x && editor.x + editor.width <= surface.x + surface.width)
+  assert.ok(editor.y >= surface.y && editor.y + editor.height <= surface.y + surface.height)
+  await doubleClick(275,-98)
+  assert.equal(await text.inputValue(), '編集中')
+  assert.notEqual(await text.getAttribute('data-id'), other)
+  await text.press('Escape')
+  assert.ok(!(await inline.isVisible()) && !(await panel.isVisible()))
+  assert.equal(await saved(), '')
+
+  await page.locator('#reset').click()
+  await doubleClick(0,0)
+  await text.fill('直接編集')
+  await text.press('Shift+Enter')
+  await page.keyboard.insertText('2行目')
+  await text.press('Enter')
+  assert.equal(await saved(), '直接編集\n2行目')
+  assert.ok(!(await inline.isVisible()) && !(await panel.isVisible()))
+  await page.locator('#undo').click()
+  assert.equal(await saved(), '')
+  await page.locator('#redo').click()
+  assert.equal(await saved(), '直接編集\n2行目')
+
+  const selected = await point(0,0)
+  const beforeClick = await state()
+  await page.mouse.move(selected.x,selected.y)
+  await page.mouse.down({button:'right'})
+  await page.mouse.move(selected.x+2,selected.y+1)
+  await page.mouse.up({button:'right'})
+  await menu.waitFor()
+  assert.deepEqual(await state(), beforeClick)
+  await page.keyboard.press('Escape')
+
+  const pan = async () => {
+    await page.mouse.move(surface.x+30,surface.y+40)
+    await page.mouse.down({button:'right'})
+    await page.mouse.move(surface.x+100,surface.y+75,{steps:6})
+    await page.mouse.up({button:'right'})
+  }
+  await pan()
+  const afterPan = await state()
+  assert.deepEqual(afterPan, {...beforeClick, view:{x:-70,y:-35,zoom:1}, views:beforeClick.views+1})
+  assert.ok(!(await menu.isVisible()))
+  await page.locator('#back').click()
+  assert.deepEqual((await state()).view, beforeClick.view)
+
+  await page.locator('[data-key=P]').click()
+  await page.locator('#pin').click()
+  const beforePen = await state()
+  await pan()
+  assert.deepEqual(await state(), {...beforePen, view:{x:-70,y:-35,zoom:1}, views:beforePen.views+1})
+  assert.ok(!(await menu.isVisible()))
+  await page.mouse.move(surface.x+80,surface.y+80)
+  await page.mouse.down()
+  await page.mouse.move(surface.x+140,surface.y+140,{steps:8})
+  await page.mouse.up()
+  assert.ok(await page.evaluate(() => items.at(-1).kind === 'P'))
+
+  const beforeCancel = await state()
+  await page.mouse.move(surface.x+30,surface.y+40)
+  await page.mouse.down({button:'right'})
+  await page.mouse.move(surface.x+100,surface.y+75)
+  await page.keyboard.press('Escape')
+  await page.mouse.up({button:'right'})
+  assert.deepEqual(await state(), beforeCancel)
+  assert.ok(!(await menu.isVisible()))
+
+  const viewport = page.viewportSize()
+  try {
+    await page.setViewportSize({width:390,height:740})
+    await page.reload()
+    await panel.waitFor({state:'hidden'})
+    await doubleClick(0,0)
+    assert.ok(await inline.isVisible() && !(await panel.isVisible()))
+    const narrowSurface = await canvas.boundingBox()
+    const narrowEditor = await inline.boundingBox()
+    assert.ok(narrowEditor.x >= narrowSurface.x && narrowEditor.x + narrowEditor.width <= narrowSurface.x + narrowSurface.width)
+    await text.fill('書式へ移す草稿')
+    await page.locator('#showTextFormatting').click()
+    assert.ok(!(await inline.isVisible()) && await panel.isVisible())
+    assert.equal(await text.inputValue(), '書式へ移す草稿')
+    await page.locator('#rich-bold').check()
+    await page.locator('#draw').click()
+    assert.equal(await saved(), '書式へ移す草稿')
+    assert.ok(await page.evaluate(() => board.get(card.id).rich.base.bold))
+  } finally {
+    await page.setViewportSize(viewport)
+  }
 }
 
 async function toolKeys(page) {
@@ -1699,7 +1828,7 @@ async function groupsTest(page) {
   await page.keyboard.up('Shift')
   await op('group')
   await op('position')
-  const memo=page.locator('.editor textarea')
+  const memo=page.locator('#boardTextInput')
   const openCard=()=>page.mouse.dblclick(b.x+b.width/2,b.y+b.height/2)
   await openCard()
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)))
@@ -1707,7 +1836,7 @@ async function groupsTest(page) {
   assert.ok(await page.isDisabled('#number-x'))
   assert.match(await page.textContent('#summary'),/位置ロック/)
   await memo.fill('編集可能')
-  await page.click('#draw')
+  await page.click('#applyInlineText')
   assert.equal((await state())[2].text,'編集可能')
   await page.mouse.dblclick(b.x+100,b.y+140)
   assert.ok(await page.isEnabled('#weight'))
@@ -1941,9 +2070,9 @@ async function areaTest(page) {
   assert.equal((await last()).areaId,early.id)
 }
 async function richAcceptance(page) {
-  const edit=page.locator('.editor textarea')
+  const edit=page.locator('#boardTextInput')
   const last=()=>page.evaluate(()=>items.at(-1))
-  const commit=()=>page.click('#draw')
+  const commit=()=>page.locator('#applyInlineText:visible, #draw:visible').click()
   const b=await page.locator('canvas').boundingBox()
   const x=Math.floor(b.x+b.width/2),y=Math.floor(b.y+b.height/2)
   const drag=async(u,v,w,h)=>{
@@ -2042,6 +2171,7 @@ async function richAcceptance(page) {
     await drag(x-150,y-120,120,key==='R'?150:0)
     await page.mouse.dblclick(x-90,y-(key==='R'?45:120))
     await edit.fill('日本語の折り返し')
+    await page.click('#showTextFormatting')
     await openDisclosure(page, 'textLayout')
     await page.selectOption('#rich-align','right')
     await page.selectOption('#rich-vertical','bottom')

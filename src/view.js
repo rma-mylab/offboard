@@ -72,7 +72,7 @@ function drawGuides(ctx, guide, left, top, width, height, zoom) {
 }
 
 function paint(ctx, items, view, width, height, {
-  background = '#ffffff', guide = 'none', selected, hover, moving = false, output = false
+  background = '#ffffff', guide = 'none', selected, hover, editingText, moving = false, output = false
 } = {}) {
   const { zoom } = view
   const { x: left, y: top } = worldAt(view, -width / 2, -height / 2)
@@ -91,12 +91,13 @@ function paint(ctx, items, view, width, height, {
   ctx.lineWidth = margin
   for (const item of items) {
     const { id, type, x, y, w, h, text, ink } = item
+    const showText = !simplify && (!editingText || id !== editingText)
     if (type === 'group') continue
     if (item.kind) {
       const hot = hover && item.kind === 'P' && !item.locked && !item.lock &&
         cut(item.points, turn(item,hover,-1), radiusWorld() + item.format.weight / 2)
       drawShape(ctx, item, zoom, !output && selected?.has(id), hot && turn(item,hover,-1))
-      if(text&&!simplify) {
+      if(text&&showText) {
         ctx.save()
         rotateCanvas(ctx,item)
         layoutText(ctx,item,true)
@@ -128,10 +129,12 @@ function paint(ctx, items, view, width, height, {
       ctx.strokeStyle = !output && selected?.has(id) ? '#2563eb' : item.border || '#aabbd4'
       ctx.strokeRect(x, y, w, h)
     }
-    if(!simplify&&item.rich&&text) layoutText(ctx,item,true)
-    else if (!simplify&&(text||type==='card')) {
-      ctx.fillStyle = ink || '#1e40af'
-      ctx.fillText(text || '最初のメモ', x + w / 2, y + (area ? 26 : h / 2), Math.max(1,w - 32))
+    if(showText) {
+      if(item.rich&&text) layoutText(ctx,item,true)
+      else if(text||type==='card') {
+        ctx.fillStyle = ink || '#1e40af'
+        ctx.fillText(text || '最初のメモ', x + w / 2, y + (area ? 26 : h / 2), Math.max(1,w - 32))
+      }
     }
     ctx.restore()
   }

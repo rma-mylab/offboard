@@ -156,7 +156,7 @@ function newText(p,sticky,source=lastSticky) {
   commitScene({add:[i]})
   selectItems([i])
   syncBoard()
-  editCard(i)
+  editCard(i,false)
 }
 function growSticky(i) {
   const h=Math.max(i.h,layoutText(ctx,i,false))
