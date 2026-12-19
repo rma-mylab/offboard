@@ -139,14 +139,14 @@ pin.onclick = () => {
   updateTool()
 }
 
-function syncBoard() {
+function syncBoard({ textApplied = false } = {}) {
   items = board.snapshot()
   syncImageBitmaps()
   const ids=new Set(items.map(i=>i.id))
   for(const id of selected) if(!ids.has(id)) selected.delete(id)
-  const memo = board.get(input.dataset.id)||{}
-  loadText(memo)
-  canvas.setAttribute('aria-label', memo.text || '最初のメモ')
+  const memo = board.get(input.dataset.id)
+  if (!draftEdited || textApplied || !writableText(memo)) loadText(memo)
+  canvas.setAttribute('aria-label', memo?.text || '最初のメモ')
   cancelAnimationFrame(frame)
   render()
 }
@@ -165,6 +165,7 @@ function hitAt(e) {
   })
 }
 
+let previousPanelSelection = ''
 function updatePanels() {
   showDrawing()
   byId('undo').disabled = !board.canUndo
@@ -172,15 +173,24 @@ function updatePanels() {
   const chosen = items.filter(i => selected.has(i.id))
   const first = chosen[0]
   const single = chosen.length === 1
+  const selectionKey = chosen.map(item => item.id).join(',')
+  if (selectionKey !== previousPanelSelection && !panel.contains(document.activeElement))
+    panel.querySelector('.panelBody').scrollTop = 0
+  previousPanelSelection = selectionKey
+  byId('selectionHint').hidden = chosen.length > 0
+  const lock = single && (first.lock || inherited(first) || motionLocked(first))
+  const lockLabel = !lock ? '' : fullyLocked(first) ? ' · 完全ロック' :
+    first.lock || inherited(first) ? ' · 位置ロック' : ' · ロック済みの子を含む'
   byId('summary').textContent = single ?
-    (first.type === 'area' ? 'エリア · ' + first.text : first.name || kinds[first.kind] || (first.type === 'image' ? '画像' : 'カード')) +
-      '\n' + first.w + ' × ' + first.h + ' px' :
+    (first.type === 'area' ? 'エリア · ' + first.text : first.name || objectTypeLabel(first)) +
+      lockLabel + (inherited(first) ? '（親グループ）' : '') + '\n' + first.w + ' × ' + first.h + ' px' :
     chosen.length ? chosen.length + ' 件を選択' : '選択なし'
   showEditing()
   showImageEditing(single && first)
   showAreas(single&&first)
   const canChangeMembership = showMembership(single && first)
-  byId('ink').disabled = !chosen.some(i => i.type !== 'image' && !fullyLocked(i) && !i.kind)
+  byId('ink').disabled = !chosen.some(canSetInk)
+  byId('ink').parentElement.hidden = byId('ink').disabled
   const ink = first?.rich?.base.color || first?.ink || '#1e40af'
   if (byId('ink').value !== ink) byId('ink').value = ink
   const allowed = {
@@ -217,8 +227,9 @@ function updatePanels() {
   floating.style.top = Math.max(0, Math.min(above >= 0 ? above : bottom + 30, height - size.height)) + 'px'
 }
 
+const canSetInk = i => (isArea(i) || writableText(i)) && !i.kind && !fullyLocked(i)
 byId('ink').onchange = e => {
-  const update = items.filter(i=>selected.has(i.id)&&i.type!=='image'&&!fullyLocked(i)&&!i.kind).map(i=>{
+  const update = items.filter(i=>selected.has(i.id)&&canSetInk(i)).map(i=>{
     const color=e.target.value
     if(!i.rich) return {...i,ink:color}
     const base={...i.rich.base,color}
@@ -276,6 +287,7 @@ function keyboardContextPoint() {
 
 function editCard(hit=objects()[0]) {
   if(!writableText(hit)||fullyLocked(hit)) return
+  if(draftEdited&&input.dataset.id!==hit.id) return continueTextDraft()
   selected.clear()
   selected.add(hit.id)
   showEditing()
@@ -284,6 +296,14 @@ function editCard(hit=objects()[0]) {
   refresh()
   input.focus()
   input.select()
+}
+
+function continueTextDraft() {
+  showPanel('rightToggle', true)
+  if (body.classList.contains('focus')) body.classList.add('peek')
+  if (input.disabled) byId('discardTextDraft').focus()
+  else input.focus()
+  announce('編集中の文字・書式を反映するか、取り消してください')
 }
 
 canvas.ondblclick = e => {

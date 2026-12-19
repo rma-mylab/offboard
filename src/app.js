@@ -192,7 +192,7 @@ function commit() {
   if(!memo||fullyLocked(memo)||motion||gesture) return
   if(composing) return
   applyText(memo)
-  syncBoard()
+  syncBoard({ textApplied: true })
   if (['T','S'].includes(tool)) completeTool()
   if(memo.type==='sticky') canvas.focus()
   if (body.classList.contains('focus')) {

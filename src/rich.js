@@ -45,8 +45,10 @@ input.onbeforeinput=e=>{
 input.oninput=()=>{
   const next=input.value
   if (next !== draftText) {
+    const wasEdited=draftEdited
     draftEdited = true
     draftChange++
+    if(!wasEdited) showTextDraftStatus(items.find(i=>i.id===input.dataset.id))
     showSaveState()
   }
   let a=0,b=draftText.length,c=next.length
@@ -61,8 +63,10 @@ input.oninput=()=>{
   showStyle()
 }
 function formatText(key,value) {
+  const wasEdited=draftEdited
   draftEdited = true
   draftChange++
+  if(!wasEdited) showTextDraftStatus(items.find(i=>i.id===input.dataset.id))
   showSaveState()
   let a=input.selectionStart,b=input.selectionEnd
   if(a===b) { a=0; b=draftText.length }
@@ -141,6 +145,7 @@ function applyText(i) {
   if(JSON.stringify(n)!==JSON.stringify(i)) commitScene({update:[n]})
 }
 function newText(p,sticky,source=lastSticky) {
+  if(draftEdited) return continueTextDraft()
   const i=board.create(sticky?'sticky':'text',{...p,z:(items.at(-1)?.z??-1)+1,text:'',
     w:sticky?source?.w||160:240,h:sticky?source?.h||160:90,
     rich:{base:sticky&&source?.rich?.base||initialStyle,box:sticky&&source?.rich?.box||initialBox,runs:[]}})
@@ -249,6 +254,7 @@ input.addEventListener('compositionend',()=>{
   if(compositionBackup?.text===draftText) {
     marks=compositionBackup.marks
     draftEdited=compositionBackup.edited
+    showTextDraftStatus(items.find(i=>i.id===input.dataset.id))
     showSaveState()
   }
   compositionBackup=null

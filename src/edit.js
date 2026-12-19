@@ -193,70 +193,103 @@ function duplicate(list,x,y) {
   }
   return copies
 }
-function groupCommand(op,list) {
+function groupActions(list) {
   const [first]=list
-  if(!first||list.some(motionLocked)) return
+  if(!first||list.some(motionLocked)) return []
   const parent=first.groupId??null
-  if(list.some(i=>(i.groupId??null)!==parent)) return
-  if(op==='group'&&list.length>1) {
+  if(list.some(i=>(i.groupId??null)!==parent)) return []
+  const actions=parent?['extract']:[]
+  if(list.length>1) actions.push('group')
+  if(first.type==='group') actions.push(list.length>1?'join':'ungroup','rename')
+  return actions
+}
+function groupCommand(op,list) {
+  if(!groupActions(list).includes(op)) return
+  const [first]=list, parent=first.groupId??null
+  if(op==='group') {
     const g=board.create('group',{name:'グループ',groupId:parent,z:items.at(-1).z+1})
     commitScene({add:[g],update:list.map(i=>({...i,groupId:g.id}))})
     selectItems([g])
-  } else if(op==='join'&&first.type==='group'&&list.length>1) {
+  } else if(op==='join') {
     commitScene({update:list.slice(1).map(i=>({...i,groupId:first.id}))})
     selectItems([first])
-  } else if(op==='extract'&&parent) {
-    commitScene({update:list.map(i=>({...i,groupId:ancestors(i)[0].groupId}))})
-  } else if(op==='ungroup'&&first.type==='group'&&list.length===1) {
+  } else if(op==='extract') {
+    const grandparent=ancestors(first)[0].groupId
+    commitScene({update:list.map(i=>({...i,groupId:grandparent}))})
+  } else if(op==='ungroup') {
     const children=items.filter(i=>i.groupId===first.id)
     commitScene({remove:[first.id],update:children.map(i=>({...i,groupId:parent}))})
     selectItems(children)
-  } else if(op==='rename'&&first.type==='group') {
+  } else if(op==='rename') {
     const name=prompt('グループ名',first.name)
     if(name!==null) commitScene({update:[{...first,name}]})
-  } else return
+  }
   syncBoard()
+}
+function arrangementLast(list) {
+  const lastId=[...selected].at(-1)
+  return list.find(i=>i.id===lastId)||list.at(-1)
+}
+const arrangementArea=i=>items.find(a=>a.id===rootOf(i).areaId)
+function alignmentTargets(list,movable,last,mode) {
+  if(mode==='area') return movable.filter(arrangementArea)
+  if(list.length<2) return []
+  return mode==='last'?movable.filter(i=>i!==last):movable
+}
+function gapSegments(list,movable,axis) {
+  if(list.length<3||!movable.length) return []
+  const sorted=list.slice().sort((a,b)=>box(a)[axis]-box(b)[axis])
+  const free=new Set(movable)
+  const segments=[]
+  // 固定要素を区切りとして各区間の隙間を揃える。
+  let start=0
+  for(let end=1;end<sorted.length;end++) {
+    if(free.has(sorted[end])&&end!==sorted.length-1) continue
+    if(end-start>1) segments.push(sorted.slice(start,end+1))
+    start=end
+  }
+  return segments
 }
 function arrange(op,list) {
   const [k,d]=op.startsWith('x')?['x','w']:['y','h']
-  const last=list.find(i=>i.id===[...selected].at(-1))||list.at(-1)
-  const mode=byId('basis').value
-  const ref=mode==='last'?box(last):envelope(list)
-  const movable=list.filter(i=>!motionLocked(i))
-  if(op.startsWith('size')) return movable.filter(i=>i!==last).map(i=>transform(i,{
+  const last=arrangementLast(list), movable=list.filter(i=>!motionLocked(i))
+  if(op.startsWith('size')) return alignmentTargets(list,movable,last,'last').map(i=>transform(i,{
     w:op==='sizeH'?i.w:last.w,h:op==='sizeW'?i.h:last.h
   }))
   if(op.endsWith('gap')) {
-    const sorted=list.slice().sort((a,b)=>box(a)[k]-box(b)[k])
-    const update=[]
-    // 固定要素を区切りとして各区間の隙間を揃える。
-    let start=0
-    for(let end=1;end<sorted.length;end++) {
-      if(!motionLocked(sorted[end])&&end!==sorted.length-1) continue
-      const middle=sorted.slice(start+1,end)
-      let pos=anchors(box(sorted[start]),k,d)[2]
-      const gap=(box(sorted[end])[k]-pos-middle.reduce((s,i)=>s+box(i)[d],0))/(end-start)
-      for(const i of middle) {
+    return gapSegments(list,movable,k).flatMap(segment=>{
+      const middle=segment.slice(1,-1)
+      let pos=anchors(box(segment[0]),k,d)[2]
+      const gap=(box(segment.at(-1))[k]-pos-middle.reduce((s,i)=>s+box(i)[d],0))/(segment.length-1)
+      return middle.map(i=>{
         pos+=gap
-        update.push(transform(i,{[k]:i[k]+pos-box(i)[k]}))
+        const next=transform(i,{[k]:i[k]+pos-box(i)[k]})
         pos+=box(i)[d]
-      }
-      start=end
-    }
-    return update
+        return next
+      })
+    })
   }
+  const mode=byId('basis').value
+  const ref=mode==='last'?box(last):mode==='range'?envelope(list):null
   const index=Number(op[1])
-  return movable.flatMap(i=>{
-    const target=mode==='area'?items.find(a=>a.id===rootOf(i).areaId):ref
-    if(!target||mode==='last'&&i===last) return []
+  return alignmentTargets(list,movable,last,mode).flatMap(i=>{
+    const target=ref||arrangementArea(i)
     const delta=anchors(target,k,d)[index]-anchors(box(i),k,d)[index]
     return delta?[transform(i,{[k]:i[k]+delta})]:[]
   })
 }
+const removable=i=>!inherited(i)&&i.lock!=='full'&&(i.type!=='group'||!motionLocked(i))
+const lockValue=op=>op.startsWith('unlock')?null:op
+function lockTargets(op,list) {
+  const lock=lockValue(op)
+  return (op==='unlockAll'?items:list.filter(i=>!inherited(i)))
+    .filter(i=>(i.lock||null)!==lock&&!(lock==='position'&&i.lock==='full'))
+}
+const selectableRoots=()=>items.filter(i=>i.type!=='area'&&!i.groupId)
 function reorder(op,list) {
   const order=items.filter(i=>i.type!=='area'&&i.type!=='group')
   const slots=order.map(i=>i.z)
-  const moving=new Set(list.filter(i=>i.lock!=='full'))
+  const moving=new Set(expand(list.filter(removable)))
   if(op==='back'||op==='down') order.reverse()
   if(op==='front'||op==='back') order.sort((a,b)=>moving.has(a)-moving.has(b))
   else for(let j=order.length-2;j>=0;j--) {
@@ -275,7 +308,7 @@ function command(op,fields) {
     return refresh()
   }
   if(['group','join','extract','rename','ungroup'].includes(op)) return groupCommand(op,list)
-  if(op==='all') selectItems(items.filter(i=>i.type!=='area'&&!i.groupId))
+  if(op==='all') selectItems(selectableRoots())
   else if(op==='clear') selected.clear()
   else if(op==='paste'||op==='duplicate') {
     add=duplicate(op==='paste'?clipboard:expand(list),20,20)
@@ -285,13 +318,12 @@ function command(op,fields) {
     }
     if(add.length) selectItems(add.filter(i=>!i.groupId))
   } else if(['cut','copy','delete'].includes(op)) {
-    const allowed=expand(list.filter(i=>!inherited(i)&&i.lock!=='full'&&(i.type!=='group'||!motionLocked(i))))
+    const allowed=expand(list.filter(removable))
     if(op!=='delete'&&list.length) clipboard=op==='copy'?expand(list):allowed
     if(op!=='copy') remove=allowed.map(i=>i.id)
   } else if(['full','position','unlock','unlockAll'].includes(op)) {
-    const lock=op.startsWith('unlock')?null:op
-    update=(op==='unlockAll'?items:list.filter(i=>!inherited(i))).filter(i=>(i.lock||null)!==lock && !(lock==='position'&&i.lock==='full')).map(i=>({...i,lock}))
-  } else if(['front','up','down','back'].includes(op)) update=reorder(op,expand(list.filter(i=>!inherited(i)&&!(i.type==='group'&&motionLocked(i)))))
+    update=lockTargets(op,list).map(i=>({...i,lock:lockValue(op)}))
+  } else if(['front','up','down','back'].includes(op)) update=reorder(op,list)
   else if(op==='fields') update=list.filter(i=>!motionLocked(i)).map(i=>transform(i,fields))
   else if(op.startsWith('Arrow')) {
     const [x,y]={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[op]
@@ -472,8 +504,17 @@ function overlay() {
   }
   ctx.restore()
 }
+let preferredBasis='range'
 function setupEditing() {
   const panel=byId('editing')
+  byId('basis').onchange=e=>{preferredBasis=e.target.value}
+  byId('openTextEditor').onclick=()=>input.focus()
+  byId('discardTextDraft').onclick=()=>{
+    loadText(board.get(input.dataset.id))
+    canvas.focus()
+    refresh()
+  }
+  const dimensions=byId('dimensions')
   for(const [key,label] of Object.entries({x:'X',y:'Y',w:'幅',h:'高さ',angle:'角度'})) {
     const field=document.createElement('input')
     field.type='number'
@@ -486,43 +527,107 @@ function setupEditing() {
     }
     const row=document.createElement('label')
     row.append(label,field)
-    panel.append(row)
+    dimensions.append(row)
   }
-  for(const group of [
-    {all:'全選択',clear:'選択解除',copy:'コピー',cut:'切り取り',paste:'貼付',duplicate:'複製',delete:'削除'},
-    {group:'グループ化',ungroup:'グループ解除',rename:'名前変更',join:'追加',extract:'取り出し',parent:'親を選択'},
-    {full:'完全ロック',position:'位置ロック',unlock:'解除',unlockAll:'全解除'},
-    {x0:'左',x1:'左右中央',x2:'右',y0:'上',y1:'上下中央',y2:'下',xgap:'横等間隔',ygap:'縦等間隔'},
-    {sizeW:'幅を揃える',sizeH:'高さを揃える',sizeWH:'両方'},
-    {front:'最前面',up:'1段前',down:'1段後ろ',back:'最背面'}
+  for(const [title,actions] of [
+    ['選択・クリップボード',{all:'全選択',clear:'選択解除',copy:'コピー',cut:'切り取り',paste:'貼付',duplicate:'複製',delete:'削除'}],
+    ['ロック',{full:'完全ロック',position:'位置ロック',unlock:'解除',unlockAll:'全解除',parent:'親を選択'}],
+    ['整列',{x0:'左',x1:'左右中央',x2:'右',y0:'上',y1:'上下中央',y2:'下'}],
+    ['間隔・サイズ',{xgap:'横等間隔',ygap:'縦等間隔',sizeW:'幅を揃える',sizeH:'高さを揃える',sizeWH:'幅・高さを揃える'}],
+    ['グループ',{group:'グループ化',ungroup:'グループ解除',rename:'名前変更',join:'追加',extract:'取り出し'}],
+    ['重なり順',{front:'最前面',up:'1段前',down:'1段後ろ',back:'最背面'}]
   ]) {
-    if(group.x0) panel.append(byId('basis'))
+    const section=document.createElement('div')
+    section.className='editing-actions'
+    const heading=document.createElement('h4')
+    heading.textContent=title
+    section.append(heading)
+    if(actions.x0) section.append(byId('basis'))
     const row=document.createElement('div')
-    for(const [op,label] of Object.entries(group)) {
+    for(const [op,label] of Object.entries(actions)) {
       const button=document.createElement('button')
       button.textContent=label
       button.dataset.op=op
       button.onclick=()=>command(op)
       row.append(button)
     }
-    panel.append(row)
+    section.append(row)
+    panel.append(section)
   }
 }
+function shownActions(list,movable) {
+  const last=arrangementLast(list), basis=byId('basis')
+  const modes=[...basis.options].filter(option=>{
+    option.disabled=!alignmentTargets(list,movable,last,option.value).length
+    return !option.disabled
+  })
+  // 未選択・位置固定などで整列できない間は選んだ基準を保持する。
+  if(modes.length) basis.value=modes.some(option=>option.value===preferredBasis)?preferredBasis:modes[0].value
+  const shown=new Set(groupActions(list))
+  if(selectableRoots().length) shown.add('all')
+  if(selected.size) shown.add('clear')
+  if(list.length) { shown.add('copy'); shown.add('duplicate') }
+  if(clipboard.length) shown.add('paste')
+  if(list.some(removable)) { shown.add('cut'); shown.add('delete') }
+  if(list.some(i=>i.groupId)) shown.add('parent')
+  for(const op of ['full','position','unlock','unlockAll']) if(lockTargets(op,list).length) shown.add(op)
+  if(modes.length) for(const op of ['x0','x1','x2','y0','y1','y2']) shown.add(op)
+  if(gapSegments(list,movable,'x').length) shown.add('xgap')
+  if(gapSegments(list,movable,'y').length) shown.add('ygap')
+  if(alignmentTargets(list,movable,last,'last').length) for(const op of ['sizeW','sizeH','sizeWH']) shown.add(op)
+  if(list.some(removable)) for(const op of ['front','up','down','back']) shown.add(op)
+  return shown
+}
+function objectTypeLabel(item) {
+  return kinds[item.kind]||{area:'エリア',card:'カード',sticky:'付箋',text:'テキスト',
+    group:'グループ',image:'画像',connector:'接続線'}[item.type]||'オブジェクト'
+}
+function textTargetName(item) {
+  const preview=item.text?.trim().replace(/\s+/g,' ').slice(0,30)
+  return objectTypeLabel(item)+(preview?'「'+preview+'」':item.type==='card'?'（無題）':'')
+}
 function showEditing() {
-  const list=objects(),i=list[0]
-  byId('editing').hidden=tool!=='V'
-  for(const field of document.querySelectorAll('#editing input')) {
-    const key=field.id.slice(7)
-    field.disabled=list.length!==1||!!motionLocked(i)
-    if(document.activeElement!==field) field.value=list.length===1?Number((i[key]||0).toFixed(4)):''
+  const list=objects(), i=list[0]
+  const panel=byId('editing'), dimensions=byId('dimensions')
+  panel.hidden=dimensions.hidden=tool!=='V'
+  if(tool==='V') {
+    const movable=list.filter(i=>!motionLocked(i))
+    const single=selected.size===1&&list.length===1
+    const shown=shownActions(list,movable)
+    const scope=byId('operationScope')
+    scope.hidden=selected.size<2
+    if(!scope.hidden) scope.textContent='オブジェクト操作 '+list.length+' 件 · 位置を変更可能 '+movable.length+' 件'
+    dimensions.hidden=!single||!movable.length
+    for(const field of dimensions.querySelectorAll('input')) {
+      const key=field.id.slice(7)
+      field.disabled=dimensions.hidden
+      if(document.activeElement!==field) field.value=single?Number((i[key]||0).toFixed(4)):''
+    }
+    for(const section of panel.querySelectorAll('.editing-actions')) {
+      const buttons=[...section.querySelectorAll('button')]
+      for(const button of buttons) button.hidden=button.disabled=!shown.has(button.dataset.op)
+      section.hidden=buttons.every(button=>button.hidden)
+    }
+    panel.hidden=!shown.size
   }
-  if(list.length===1&&(i.lock||inherited(i))) byId('summary').textContent+=fullyLocked(i)?' 完全ロック':' 位置ロック'
-  const memo=list.find(writableText)||items.find(o=>o.type==='card')
+  const memo=(draftEdited&&board.get(input.dataset.id))||list.find(writableText)||items.find(o=>o.type==='card')
   if(input.dataset.id!==memo?.id) {
     input.dataset.id=memo?.id||''
     loadText(memo)
   }
+  input.closest('.editor').hidden=!memo
   byId('rich').disabled=input.disabled=byId('draw').disabled=!memo||fullyLocked(memo)
+  showTextDraftStatus(memo)
+}
+function showTextDraftStatus(memo) {
+  const openEditor=byId('openTextEditor')
+  openEditor.hidden=!memo||(!selected.has(memo.id)&&!draftEdited)||fullyLocked(memo)
+  openEditor.textContent=draftEdited?'未反映の編集に戻る':'文字を編集'
+  byId('discardTextDraft').hidden=!draftEdited||!memo||!fullyLocked(memo)
+  if(!memo) return
+  const fallback=!selected.has(memo.id)
+  byId('textTarget').textContent=(fallback?'選択外の編集対象':'編集対象')+'　'+textTargetName(memo)+
+    (draftEdited?'（未反映）':'')
 }
 function editKey(e) {
   if(e.altKey||e.metaKey||motion||drag||gesture) return false
