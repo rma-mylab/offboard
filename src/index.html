@@ -294,6 +294,19 @@
     <button id="closeOutput">閉じる</button>
   </div>
 </dialog>
+<div id="colorPalette" popover="manual" role="group" aria-label="共通カラーパレット">
+  <div class="color-palette-head">
+    <strong id="colorPaletteTitle">色を選択</strong>
+    <button type="button" id="closeColorPalette" aria-label="パレットを閉じる">×</button>
+  </div>
+  <p id="colorPaletteScope" aria-live="polite"></p>
+  <div class="color-palette-current"><span>現在の色</span><output id="colorPaletteCurrent"></output></div>
+  <h4>基本色</h4><div id="colorPaletteBasic" class="color-palette-swatches" role="group" aria-label="基本色"></div>
+  <h4>最近の色</h4><div id="colorPaletteRecent" class="color-palette-swatches" role="group" aria-label="最近の色"></div>
+  <label>HEX（6桁） <input id="colorPaletteHex" type="text" maxlength="7" placeholder="#2563eb" spellcheck="false"></label>
+  <div class="color-palette-actions"><button type="button" id="colorPaletteApply">HEXを適用</button><label>任意色 <input type="color" id="colorPalettePicker"></label></div>
+  <p id="colorPaletteError" role="status"></p>
+</div>
 <div id="printPages"></div>
 <dialog id="presentationSetup" aria-labelledby="presentationHeading">
   <h2 id="presentationHeading">プレゼンテーション</h2>
