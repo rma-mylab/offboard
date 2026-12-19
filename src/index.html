@@ -41,6 +41,8 @@
   <button id="writeBoard">ボードを保存 <small>Ctrl+S</small></button>
   <button id="writeBoardAs">名前を付けて保存</button>
   <button id="saveBoard">ボードをダウンロード</button>
+  <button id="storageSettings">復旧とバックアップ</button>
+  <button id="discardCurrentBoard">保存せず閉じる</button>
   <input id="boardFile" type="file" accept=".ofbd" hidden>
   <hr>
   <button id="about">ライセンス</button>
@@ -161,6 +163,7 @@
   <span class="divider"></span>
   <span id="activeTool"></span>
   <span id="status" role="status">起動中</span>
+  <span id="storageWarning" role="status" hidden></span>
   <span class="saving" id="saveState">未保存</span>
   <div class="zoom" role="group" aria-label="ズーム">
     <button id="origin" title="原点" aria-label="原点" class="icon"><svg class="i" viewBox="0 0 24 24"><path d="M12 2v5m0 10v5M2 12h5m10 0h5M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0"/></svg></button>
@@ -185,6 +188,19 @@
   <button id="confirmDownload" type="button">保存を確認した</button>
   <button id="retryDownload" type="button">もう一度ダウンロード</button>
   <button id="closeDownload" type="button" autofocus>閉じる</button>
+</dialog>
+<dialog id="storageDialog" aria-labelledby="storageHeading">
+  <h2 id="storageHeading">復旧とバックアップ</h2>
+  <p id="storageStatus" role="status"></p>
+  <label><input id="autoRecovery" type="checkbox" checked> 自動復旧用に保存する</label>
+  <h3>復旧データ</h3>
+  <ul id="recoveryList" class="storage-list"></ul>
+  <button id="clearRecovery" type="button">復旧データを一括削除</button>
+  <label><input id="autoBackup" type="checkbox"> 手動保存時にバックアップを作成する</label>
+  <h3>バックアップ（直近3世代）</h3>
+  <ul id="backupList" class="storage-list"></ul>
+  <button id="clearBackups" type="button">バックアップを一括削除</button>
+  <button id="closeStorage" type="button" autofocus>閉じる</button>
 </dialog>
 <script>@@js@@</script>
 </body>

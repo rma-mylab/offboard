@@ -13,6 +13,261 @@ function build() {
   return readFileSync('dist/offboard.html')
 }
 const html = build()
+
+async function recoveryStorageTest(browser, url) {
+  const context = await browser.newContext({ offline: true, acceptDownloads: true })
+  const movedDir = mkdtempSync(join(tmpdir(), 'offboard-moved-'))
+  const movedFile = join(movedDir, '移動済み.html')
+  copyFileSync('dist/offboard.html', movedFile)
+  try {
+    let page = await context.newPage()
+    const open = async () => {
+      const now = new Date('2026-01-01T00:00:00Z')
+      await page.clock.install({ time: now })
+      await page.clock.pauseAt(new Date(now.getTime() + 1000))
+      await page.goto(url)
+      await page.waitForFunction(() => recoveryReady)
+    }
+    await open()
+    const clock = ms => page.clock.runFor(ms)
+    const edit = text => page.evaluate(text => {
+      const entry = items.find(item => item.type === 'card')
+      board.edit({ update: [{ ...entry, text }] })
+      syncBoard()
+      observeRecovery()
+    }, text)
+    const rows = store => page.evaluate(store =>
+      storageTransaction([store], 'readonly', entries => storageResult(entries.getAll()).then(values =>
+        values.map(({ file, ...value }) => value))), store)
+    const versions = () => rows('recovery').then(values => values.map(value => value.version))
+    const version = () => page.evaluate(() => manualSaveVersion())
+    const waitVersion = expected => page.waitForFunction(async expected => {
+      const record = await storageTransaction(['recovery'], 'readonly', store => storageResult(store.get(saveDocumentId)))
+      return record?.version === expected
+    }, expected)
+    const settle = () => page.evaluate(async () => { await storageQueue })
+    const settings = async () => {
+      await page.click('#file')
+      await page.click('#storageSettings')
+      await page.waitForFunction(() => !storageDialogBusy)
+    }
+    const mockFileHandle = () => page.evaluate(() => {
+      window.testSave = {}
+      const handle = {
+        name: '試験.ofbd',
+        requestPermission: async () => testSave.denied ? 'denied' : 'granted',
+        async createWritable() {
+          return {
+            async write() {},
+            async close() {
+              if (testSave.hold) await new Promise(resolve => { testSave.release = resolve })
+              if (testSave.fail) throw new DOMException('試験', 'NotReadableError')
+            },
+            async abort() {}
+          }
+        }
+      }
+      window.showSaveFilePicker = async () => {
+        if (testSave.cancel) throw new DOMException('試験', 'AbortError')
+        return handle
+      }
+    })
+    const save = mode => page.evaluate(mode => saveOfbd(mode), mode)
+    const setSave = options => page.evaluate(options => Object.assign(testSave, options), options)
+
+    assert.equal(await page.locator('#autoRecovery').isChecked(), true)
+    assert.equal(await page.locator('#autoBackup').isChecked(), false)
+    await edit('最初の復旧版')
+    await clock(4999)
+    assert.deepEqual(await versions(), [])
+    await clock(1)
+    await waitVersion(await version())
+    const first = await versions()
+    for (let i = 0; i < 8; i++) {
+      await edit('連続編集' + i)
+      if (i < 7) await clock(4000)
+    }
+    await clock(1999)
+    assert.deepEqual(await versions(), first)
+    await clock(1)
+    await waitVersion(await version())
+    await mockFileHandle()
+
+    const directVersion = await version()
+    await setSave({ hold: true })
+    await page.evaluate(() => { saveOfbd('new') })
+    await page.waitForFunction(() => typeof testSave.release === 'function')
+    await edit('書き込み中に進んだ版')
+    await clock(5000)
+    const laterVersion = await version()
+    assert.notEqual(laterVersion, directVersion)
+    await waitVersion(laterVersion)
+    await page.evaluate(() => testSave.release())
+    await page.waitForFunction(() => !ofbdBusy)
+    await settle()
+    assert.deepEqual(await versions(), [laterVersion])
+    assert.deepEqual(await rows('backups'), [])
+
+    await setSave({ hold: false, cancel: true })
+    await save('new')
+    await settle()
+    assert.deepEqual(await versions(), [laterVersion])
+    for (const options of [{ denied: true, fail: false }, { denied: false, fail: true }]) {
+      await setSave({ ...options, cancel: false })
+      const started = page.waitForEvent('download')
+      await save('write')
+      await started
+      await settle()
+      assert.deepEqual(await versions(), [laterVersion])
+      const retried = page.waitForEvent('download')
+      await page.click('#retryDownload')
+      await retried
+      await page.click('#closeDownload')
+      await settle()
+      assert.deepEqual(await versions(), [laterVersion])
+    }
+    const confirmed = page.waitForEvent('download')
+    await save('download')
+    await confirmed
+    assert.deepEqual(await versions(), [laterVersion])
+    await page.click('#confirmDownload')
+    await settle()
+    assert.deepEqual(await versions(), [])
+
+    const holdRecoveryEncoding = async () => {
+      await page.evaluate(() => {
+        const encode = encodeOfbd
+        encodeOfbd = async (...args) => {
+          encodeOfbd = encode
+          await new Promise(resolve => { window.releaseRecoveryEncoding = resolve })
+          return encode(...args)
+        }
+      })
+      await clock(5000)
+      await page.waitForFunction(() => !!window.releaseRecoveryEncoding)
+    }
+    const releaseRecoveryEncoding = async () => {
+      await page.evaluate(() => {
+        window.releaseRecoveryEncoding()
+        delete window.releaseRecoveryEncoding
+      })
+      await page.waitForFunction(() => !recoveryCapture)
+    }
+    await setSave({ fail: false })
+    await edit('自動復旧用のエンコード中に手動保存')
+    await holdRecoveryEncoding()
+    await save('write')
+    await settle()
+    await releaseRecoveryEncoding()
+    assert.deepEqual(await versions(), [])
+
+    await settings()
+    await page.uncheck('#autoRecovery')
+    await page.waitForFunction(() => !storageDialogBusy)
+    await page.click('#closeStorage')
+    await edit('自動復旧無効中')
+    await clock(30000)
+    assert.deepEqual(await versions(), [])
+    await settings()
+    await page.check('#autoRecovery')
+    await page.waitForFunction(() => !storageDialogBusy)
+    await clock(5000)
+    await waitVersion(await version())
+    await page.check('#autoBackup')
+    await page.waitForFunction(() => !storageDialogBusy)
+    await page.click('#closeStorage')
+    for (let i = 1; i <= 4; i++) {
+      await edit('バックアップ' + i)
+      await save('write')
+      await settle()
+    }
+    assert.equal((await rows('backups')).length, 3)
+    const contents = await page.evaluate(async () => {
+      const records = await storageTransaction(['backups'], 'readonly', store => storageResult(store.getAll()))
+      return Promise.all(records.map(async ({ file }) =>
+        (await decodeOfbd(file)).candidate.snapshot().find(item => item.type === 'card').text))
+    })
+    assert.deepEqual(contents, ['バックアップ2', 'バックアップ3', 'バックアップ4'])
+
+    await page.evaluate(() => {
+      const put = IDBObjectStore.prototype.put
+      IDBObjectStore.prototype.put = function (...args) {
+        if (this.name === 'recovery') {
+          IDBObjectStore.prototype.put = put
+          throw new DOMException('試験', 'QuotaExceededError')
+        }
+        return put.apply(this, args)
+      }
+    })
+    const prior = await versions()
+    await edit('容量不足')
+    await clock(5000)
+    await page.locator('#storageWarning').waitFor()
+    assert.match(await page.textContent('#storageWarning'), /保存容量が不足/)
+    assert.deepEqual(await versions(), prior)
+    await edit('次回起動で復元')
+    await clock(5000)
+    await waitVersion(await version())
+    const beforeRestart = await rows('recovery')
+    assert.ok(beforeRestart[0].name.endsWith('.ofbd') && beforeRestart[0].editedAt > 0)
+    await page.close()
+
+    const moved = await context.newPage()
+    await moved.goto(pathToFileURL(movedFile).href)
+    await moved.waitForFunction(() => recoveryReady)
+    assert.equal(await moved.locator('#storageDialog').isVisible(), false)
+    await moved.close()
+
+    page = await context.newPage()
+    await open()
+    await page.locator('#storageDialog').waitFor()
+    assert.match(await page.locator('#recoveryList').textContent(), /\.ofbd — \d{4}/)
+    await page.locator('#recoveryList').getByRole('button', { name: '復元', exact: true }).click()
+    await page.waitForFunction(() => !ofbdBusy && !byId('storageDialog').open)
+    assert.equal(await page.evaluate(() => items.find(item => item.type === 'card').text), '次回起動で復元')
+    assert.equal(await page.evaluate(() => saveHandle), null)
+    await waitVersion(await version())
+    await mockFileHandle()
+    await save('new')
+    await settle()
+    assert.deepEqual(await versions(), [])
+    assert.equal((await rows('backups')).length, 3)
+
+    await settings()
+    page.once('dialog', dialog => dialog.accept())
+    await page.locator('#backupList').getByRole('button', { name: '削除', exact: true }).last().click()
+    await page.waitForFunction(() => !storageDialogBusy)
+    assert.equal((await rows('backups')).length, 2)
+    await page.locator('#backupList').getByRole('button', { name: '別のボードとして復元' }).last().click()
+    await page.waitForFunction(() => !ofbdBusy && !byId('storageDialog').open)
+    assert.equal(await page.evaluate(() => saveHandle), null)
+    assert.equal(await page.evaluate(() => hasUnsavedChanges()), true)
+    await waitVersion(await version())
+    await edit('一括削除の前からエンコード中')
+    await holdRecoveryEncoding()
+    await settings()
+    page.once('dialog', dialog => dialog.accept())
+    await page.click('#clearRecovery')
+    await page.waitForFunction(() => !storageDialogBusy)
+    await releaseRecoveryEncoding()
+    assert.deepEqual(await versions(), [])
+    await page.click('#closeStorage')
+    await edit('明示破棄')
+    await clock(5000)
+    await waitVersion(await version())
+    page.once('dialog', dialog => dialog.accept())
+    await page.click('#file')
+    await Promise.all([page.waitForEvent('load'), page.click('#discardCurrentBoard')])
+    await page.waitForFunction(() => recoveryReady)
+    assert.deepEqual(await versions(), [])
+    assert.equal(await page.locator('#storageDialog').isVisible(), false)
+  } finally {
+    await context.close()
+    unlinkSync(movedFile)
+    rmdirSync(movedDir)
+  }
+}
+
 test('同一入力でバイト単位に再現できる', () => assert.deepEqual(build(), html))
 test('生成HTMLのCSPは埋め込んだJSとCSSのハッシュだけを許可する', () => {
   const source = html.toString('utf8')
@@ -129,6 +384,7 @@ for (const channel of ['chrome', 'msedge']) {
       await t.test('.ofbd の独立コンテキスト往復と読込失敗時の保持', () => ofbdRoundtrip(browser, url, dir))
       await t.test('手動保存、ダウンロード確認と保存対象の版', () => manualSaveTest(browser, url))
       await t.test('画像付きファイルを開き、同じ保存先に繰り返し書き込める', () => overwriteImageFileTest(browser, url))
+      await t.test('IndexedDBの自動復旧と手動保存の3世代バックアップ', () => recoveryStorageTest(browser, url))
       await page.setViewportSize({width:390,height:740})
       assert.equal(await canvas.getAttribute('aria-label'), '入力中')
       assert.equal(await page.locator('b').count(), 0)
@@ -1686,7 +1942,7 @@ async function manualSaveTest(browser, url) {
     await page.goto(url)
     await page.evaluate(() => {
       const verify = window.saveVerify = { events: [], blobs: [], pickers: 0, aborted: 0 }
-      document.addEventListener('offboard:manual-saved', e => verify.events.push(e.detail))
+      document.addEventListener('offboard:manual-saved', ({ detail: { version, method } }) => verify.events.push({ version, method }))
       const handle = {
         async requestPermission() { return verify.denied ? 'denied' : 'granted' },
         async createWritable() {

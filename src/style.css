@@ -105,6 +105,11 @@ dialog, [popover], .popup { border-radius: 12px; padding: 6px; box-shadow: var(-
 hr { border: 0; border-top: 1px solid var(--line); margin: 6px 4px }
 dialog { padding: 24px; width: min(660px,94%) }
 dialog::backdrop { background: rgba(16,24,40,.45) }
+#storageDialog label { display: block; margin-top: 16px }
+.storage-list { padding: 0; list-style: none; max-height: 24vh; overflow: auto }
+.storage-list li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-block: 4px }
+.storage-list li span { flex: 1 1 12em; overflow-wrap: anywhere }
+#closeStorage { float: right }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px }
 @media(max-width:1150px) {
   header button span, header .caret, header .divider { display: none }
