@@ -506,6 +506,7 @@ document.addEventListener('pointermove', e => {
 })
 
 window.addEventListener('keydown', e => {
+  if (outputKey(e)) return
   if (!e.defaultPrevented && !composing && !e.isComposing && e.keyCode !== 229 &&
     (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
     e.preventDefault()
@@ -555,6 +556,7 @@ setupDrawing()
 setupImages()
 setupOfbd()
 setupRecovery()
+setupOutput()
 updateTool()
 new ResizeObserver(resize).observe(canvas)
 resize()

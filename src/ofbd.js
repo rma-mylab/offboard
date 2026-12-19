@@ -212,7 +212,7 @@ function savedVersion(version, method, file, name) {
 function ofbdFileName(name) {
   return (name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim() || 'Offboard') + '.ofbd'
 }
-function startOfbdDownload({ file, name }) {
+function downloadFile({ file, name }) {
   const link = document.createElement('a')
   const url = URL.createObjectURL(file)
   link.href = url
@@ -222,7 +222,7 @@ function startOfbdDownload({ file, name }) {
 }
 function offerOfbdDownload(file, name, version, message) {
   pendingDownload = { file, name, version }
-  startOfbdDownload(pendingDownload)
+  downloadFile(pendingDownload)
   byId('downloadMessage').textContent = message ? `${message} ダウンロードを開始しました。` : 'ダウンロードを開始しました。'
   byId('downloadConfirmation').showModal()
   announce('保存先の確認を待っています')
@@ -341,7 +341,7 @@ function setupOfbd() {
     confirmation.close()
     announce(hasUnsavedChanges() ? '保存を確認しました。後から行った変更は未保存です' : 'ダウンロード保存を確認しました')
   }
-  byId('retryDownload').onclick = () => { if (pendingDownload) startOfbdDownload(pendingDownload) }
+  byId('retryDownload').onclick = () => { if (pendingDownload) downloadFile(pendingDownload) }
   byId('closeDownload').onclick = () => confirmation.close()
   window.addEventListener('beforeunload', event => {
     if (!ofbdBusy && !hasUnsavedChanges()) return

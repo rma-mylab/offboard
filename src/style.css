@@ -185,3 +185,46 @@ body.focus #floating { display: none }
 #rich input[type=checkbox] { height: auto }
 #rich button { justify-self: start; height: auto; min-height: 28px; padding: 4px 6px; white-space: normal }
 #textLayout { margin-top: 6px; border-top: 1px solid var(--line) }
+#outputDialog { width: min(880px, 94vw); max-height: 90vh; overflow: auto }
+.output-layout { display: grid; grid-template-columns: minmax(215px, 1fr) minmax(0, 1.5fr); gap: 16px }
+#outputDialog fieldset { border: 1px solid var(--line); border-radius: 8px; min-width: 0; margin: 8px 0 }
+#outputDialog label { gap: 6px }
+#outputDialog :is(input[type=number], select) { max-width: 66% }
+#outputDialog input[type=number] { width: 100px }
+#outputDialog input[type=checkbox] { height: auto }
+#outputAreaList { margin: 0; padding: 0; list-style: none; max-height: 188px; overflow: auto }
+#outputAreaList li { display: flex; align-items: center; gap: 4px }
+#outputAreaList label { flex: 1; justify-content: flex-start; overflow-wrap: anywhere; min-width: 0 }
+#outputAreaList button { padding-inline: 7px }
+.output-preview-frame {
+  display: grid; place-items: center; min-height: 128px; padding: 8px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--hover);
+}
+#outputPreview {
+  width: auto; height: auto; max-width: 100%;
+  background: conic-gradient(#e5e7eb 25%, white 0 50%, #e5e7eb 0 75%, white 0) 0 0 / 16px 16px;
+  outline: 1px solid var(--line);
+}
+#outputPicker { position: absolute; inset: 0; z-index: 3; cursor: crosshair; touch-action: none }
+.output-pick-controls {
+  position: absolute; inset: 8px 8px auto auto; display: flex; align-items: center;
+  flex-wrap: wrap; gap: 8px; padding: 6px; border-radius: 8px; background: var(--paper);
+  box-shadow: var(--shadow);
+}
+#outputOutline { position: absolute; pointer-events: none; background: #2563eb22; border: 1px dashed var(--sel) }
+#printPages { display: none }
+@media (max-width: 620px) {
+  .output-layout { grid-template-columns: minmax(0, 1fr) }
+  #outputDialog { padding: 12px }
+}
+@media print {
+  html, body { display: block; margin: 0; padding: 0; height: auto; background: white }
+  body > :not(#printPages), dialog::backdrop { display: none !important }
+  #printPages { display: block }
+  #printPages > div {
+    display: grid; place-items: center; width: 100%; height: calc(100vh - 2mm);
+    break-inside: avoid;
+  }
+  #printPages > div + div { break-before: page }
+  #printPages canvas { width: 100%; height: 100%; object-fit: contain; print-color-adjust: exact }
+}
