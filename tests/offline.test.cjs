@@ -306,7 +306,9 @@ for (const channel of ['chrome', 'msedge']) {
       const context = await browser.newContext({ offline: true, serviceWorkers: 'block' })
       const events = []
       context.on('request', request => {
-        if (request.url() !== url || request.resourceType() !== 'document') events.push(request.url())
+        const target = request.url()
+        if (/^(?:edge|chrome):\/\//.test(target)) return // ダウンロード一覧などのブラウザ内蔵画面。
+        if (target !== url || request.resourceType() !== 'document') events.push(target)
       })
       await context.addInitScript(() => {
         window.violations = []
