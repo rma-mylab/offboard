@@ -375,7 +375,7 @@ window.addEventListener('keydown', e => {
     return
   }
   if (e.defaultPrevented || composing || e.isComposing || e.keyCode === 229 || dialog.open ||
-      byId('downloadConfirmation').open || document.querySelector(':popover-open') || e.target.isContentEditable ||
+      byId('downloadConfirmation').open || byId('storageDialog').open || document.querySelector(':popover-open') || e.target.isContentEditable ||
       e.target.closest?.('input, select, textarea, [role="textbox"]')) return
   if (e.key === 'Escape') {
     cancelTool()
@@ -406,6 +406,7 @@ setupEditing()
 setupDrawing()
 setupImages()
 setupOfbd()
+setupRecovery()
 updateTool()
 new ResizeObserver(resize).observe(canvas)
 resize()

@@ -129,7 +129,7 @@ function currentOfbdSettings() {
     guide: byId('guide').value, view: { ...camera.view }
   }
 }
-async function openOfbd(file, handle = null) {
+async function openOfbd(file, handle = null, restore = null) {
   if (!file || ofbdBusy || importingImages || motion || gesture || drag || composing) return
   ofbdBusy = true
   showSaveState()
@@ -166,11 +166,14 @@ async function openOfbd(file, handle = null) {
     byId('boardName').textContent = loaded.settings.name
     byId('background').value = loaded.settings.background
     byId('guide').value = loaded.settings.guide
-    resetManualSave(true)
+    resetManualSave(!restore)
+    if (restore) cleanVersion = null
     saveHandle = handle
     chooseTool('V')
     syncBoard()
-    announce('ボードを開きました')
+    if (restore) await restore()
+    announce(restore ? 'ボードを復元しました' : 'ボードを開きました')
+    return true
   } catch (error) {
     announce('ボードを開けませんでした。' + error.message)
   } finally {
@@ -189,6 +192,7 @@ function hasUnsavedChanges() {
 function showSaveState() {
   const state = ofbdBusy ? '処理中' : !saved || hasUnsavedChanges() ? '未保存' : '保存済み'
   byId('saveState').textContent = state
+  observeRecovery()
 }
 function resetManualSave(fromFile) {
   saveDocumentId = crypto.randomUUID()
@@ -197,12 +201,12 @@ function resetManualSave(fromFile) {
   cleanVersion = manualSaveVersion()
   saved = fromFile
 }
-function savedVersion(version, method) {
+function savedVersion(version, method, file, name) {
   cleanVersion = version
   saved = true
   showSaveState()
   document.dispatchEvent(new CustomEvent('offboard:manual-saved', {
-    detail: Object.freeze({ version, method })
+    detail: Object.freeze({ version, method, file, name })
   }))
 }
 function ofbdFileName(name) {
@@ -225,7 +229,8 @@ function offerOfbdDownload(file, name, version, message) {
 }
 
 async function saveOfbd(mode) {
-  if (ofbdBusy || importingImages || motion || gesture || drag || composing || dialog.open || byId('downloadConfirmation').open) return
+  if (ofbdBusy || importingImages || motion || gesture || drag || composing || dialog.open ||
+      byId('downloadConfirmation').open || byId('storageDialog').open) return
   byId('files').hidePopover()
   if (draftEdited) return announce('先に編集中の文字・書式を反映してください')
   finishWheel()
@@ -271,7 +276,7 @@ async function saveOfbd(mode) {
       return
     }
     saveHandle = handle
-    savedVersion(version, 'direct')
+    savedVersion(version, 'direct', file, handle.name || name)
     announce(hasUnsavedChanges() ? '保存しました。後から行った変更は未保存です' : 'ボードを保存しました')
   } catch (error) {
     announce('ボードを保存できませんでした。' + error.message)
@@ -330,9 +335,9 @@ function setupOfbd() {
   }
   byId('confirmDownload').onclick = () => {
     if (!pendingDownload) return
-    const { version } = pendingDownload
+    const { version, file, name } = pendingDownload
     pendingDownload = null
-    savedVersion(version, 'download')
+    savedVersion(version, 'download', file, name)
     confirmation.close()
     announce(hasUnsavedChanges() ? '保存を確認しました。後から行った変更は未保存です' : 'ダウンロード保存を確認しました')
   }
