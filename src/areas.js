@@ -83,9 +83,11 @@ function areaChanges(m,x,y) {
   const w=Math.max(48,a.w+(l?-x:r?x:0)),h=Math.max(48,a.h+(t?-y:b?y:0))
   return [{...a,w,h,x:l?a.x+a.w-w:a.x,y:t?a.y+a.h-h:a.y}]
 }
-function setParent(i,id) {
+function setParent(itemId,id) {
+  const i=items.find(o=>o.id===itemId)
   const a=areas().find(o=>o.id===id)
-  if(!i||motion||gesture||motionLocked(i)||!canNest(i,a)) return announce('ロックまたは階層制限のため変更できません')
+  if(!i||id&&!a||motion||gesture||drag||motionLocked(i)||!canNest(i,a))
+    return announce('ロックまたは階層制限のため変更できません')
   commitScene({update:[{...i,[parentKey(i)]:a?.id??null}]})
   syncBoard()
 }
@@ -131,7 +133,7 @@ function showAreas(a) {
       button.ondrop=e=>{
         e.preventDefault()
         const id=e.dataTransfer.getData('application/x-area')
-        setParent(areas().find(o=>o.id===id),i?.id)
+        if(items.some(o=>o.id===id&&isArea(o))) setParent(id,i?.id)
       }
       for(const child of areas()) if((child.parentAreaId??null)===(i?.id??null)) row(child,i?depth+1:0)
     }
@@ -153,16 +155,28 @@ function showAreas(a) {
   }
   for(const button of panel.querySelectorAll('button')) button.onclick=()=>areaCommand(a,button.id)
 }
-function membershipMenu(hit) {
-  const field=byId('membership'),i=hit&&rootOf(hit)
-  field.hidden=!i
-  if(!i) return
-  field.replaceChildren(new Option(isArea(i)?'親なし':'所属なし',''))
-  for(const a of areas()) if(canNest(i,a)) field.add(new Option(a.text,a.id))
-  field.value=i[parentKey(i)]||''
-  field.disabled=!!motionLocked(i)
-  field.onchange=()=>{
-    closeContext()
-    setParent(i,field.value)
+let membershipItems
+function showMembership(item) {
+  const panel=byId('membershipPanel'),field=byId('membership'),target=item&&rootOf(item)
+  panel.hidden=!target
+  if(!target) return false
+  panel.querySelector('label').textContent=isArea(target)?'親エリア':
+    target!==item?'親グループの所属エリア':'所属エリア'
+  if(membershipItems!==items||field.dataset.owner!==target.id) {
+    membershipItems=items
+    field.dataset.owner=target.id
+    field.replaceChildren(new Option(isArea(target)?'親なし':'所属なし',''))
+    for(const area of areas()) if(canNest(target,area)) field.add(new Option(area.text,area.id))
   }
+  const value=target[parentKey(target)]||''
+  if(field.value!==value) field.value=value
+  field.disabled=!!motionLocked(target)
+  return !field.disabled
+}
+
+function changeMembership(e) {
+  const field=e.currentTarget
+  const item=selected.size===1&&items.find(i=>selected.has(i.id))
+  if(item&&rootOf(item).id===field.dataset.owner) setParent(field.dataset.owner,field.value)
+  showMembership(item&&items.find(i=>i.id===item.id))
 }
