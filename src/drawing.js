@@ -316,7 +316,7 @@ function applyFormat(change) {
 function showDrawing() {
   if (!kinds[tool]) byId('kind').value=''
   const [i]=targets()
-  byId('drawingHeading').textContent=i?'選択対象の書式':'描画設定'
+  byId('drawingHeading').textContent=tool==='E'?'消しゴム設定':i?'選択対象の書式':'次の描画の書式'
   byId('eraser').hidden=tool!=='E'
   byId('format').hidden=tool==='E'
   const fixed=!!i&&targets().every(fullyLocked)

@@ -486,7 +486,7 @@ window.addEventListener('keydown', e => {
   }
   if (editKey(e)) return
   if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
-  if (e.code === 'Space' && !e.target.closest?.('button')) {
+  if (e.code === 'Space' && !e.target.closest?.('button, summary')) {
     e.preventDefault()
     canvas.classList.add('pan')
   }
