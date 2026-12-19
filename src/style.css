@@ -93,6 +93,29 @@ p { color: var(--muted); overflow-wrap: anywhere; white-space: pre-line; margin:
 label { display: flex; align-items: center; justify-content: space-between; color: var(--muted); margin: 10px 0 }
 input, select { border-radius: 7px; padding: 6px 8px }
 input[type=color] { padding: 3px; width: 48px; cursor: pointer }
+.color-trigger {
+  width: 100%; justify-content: space-between; padding-inline: 8px; font-weight: 400;
+}
+#format > .color-trigger { margin-block: 3px }
+.color-trigger[aria-expanded=true] { border-color: var(--sel); background: var(--tint) }
+.color-trigger::after, #colorCurrent::before, .color-grid button::after {
+  content: ''; flex: none; width: 18px; height: 18px; border: 1px solid var(--muted); border-radius: 4px;
+  background: var(--swatch, linear-gradient(135deg, var(--line) 50%, var(--paper) 50%));
+}
+#colorPalette {
+  width: min(276px, calc(100vw - 16px)); max-height: calc(100dvh - 16px);
+  padding: 12px; overflow: auto; overscroll-behavior: contain;
+}
+.color-heading, #colorCurrent, #customColor > div { display: flex; align-items: center; gap: 8px }
+.color-heading h2 { flex: 1; margin: 0; padding: 0; border: 0; font-size: 14px }
+#colorPalette :is(.color-heading, #customColor) button { width: auto; padding: 4px 8px; border-color: var(--line) }
+#colorPalette button:hover:enabled { background: var(--hover) }
+.color-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px }
+#colorPalette .color-grid button {
+  justify-content: center; min-height: 32px; padding: 4px;
+}
+#customColor label { margin-bottom: 4px }
+#colorHex { flex: 1 }
 #boardTextInput { display: block; width: 100%; font: inherit; resize: vertical; border: 1px solid #aabbd4; border-radius: 7px; padding: 6px }
 #boardTextInput:focus { border-color: var(--accent); box-shadow: 0 0 0 3px #2563eb26; outline: none }
 .text-actions { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0 10px }
@@ -160,10 +183,8 @@ body.focus main { grid-area: 1 / 1 / -1 / -1 }
 body.focus > :is(header, aside, nav) { visibility: hidden; z-index: 2 }
 body.focus.peek > :is(header, aside, nav) { visibility: visible }
 body.focus #floating { display: none }
-#format input[type=number], #hex { width: 92px }
+#format input[type=number] { width: 92px }
 #imageEdit input[type=number] { width: 86px }
-#colors, #recent { display:flex; gap:4px; margin:8px 0; flex-wrap:wrap }
-#colors button, #recent button { width:24px; height:24px; padding:0; border:1px solid var(--line) }
 #format input, #size { accent-color:#2563eb }
 
 #dimensions input { width: 110px; max-width: 60% }

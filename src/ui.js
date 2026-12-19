@@ -192,10 +192,9 @@ function updatePanels() {
   showImageEditing(single && first)
   showAreas(single&&first)
   const canChangeMembership = showMembership(single && first)
-  byId('ink').disabled = !chosen.some(canSetInk)
-  byId('ink').parentElement.hidden = byId('ink').disabled
-  const ink = first?.rich?.base.color || first?.ink || '#1e40af'
-  if (byId('ink').value !== ink) byId('ink').value = ink
+  const ink = inkColorContext(chosen)
+  byId('ink').hidden = byId('ink').disabled = !ink
+  if (ink) showColor(byId('ink'), ink.colors)
   const allowed = {
     edit: single && writableText(first) && !fullyLocked(first),
     membership: canChangeMembership,
@@ -231,9 +230,19 @@ function updatePanels() {
 }
 
 const canSetInk = i => (isArea(i) || writableText(i)) && !i.kind && !fullyLocked(i)
-byId('ink').onchange = e => {
+function inkColorContext(chosen) {
+  const editable = chosen.filter(canSetInk)
+  if (!editable.length) return
+  return {
+    key: editable.map(i => i.id).join(','),
+    scope: '選択対象 ' + editable.length + ' 件の文字全体' +
+      (editable.length < chosen.length ? '（編集できる対象のみ）' : ''),
+    colors: editable.flatMap(i => [i.rich?.base.color || i.ink || '#1e40af',
+      ...(i.rich?.runs.map(run => run.style.color) || [])])
+  }
+}
+bindColor(byId('ink'), () => inkColorContext(items.filter(i => selected.has(i.id))), color => {
   const update = items.filter(i=>selected.has(i.id)&&canSetInk(i)).map(i=>{
-    const color=e.target.value
     if(!i.rich) return {...i,ink:color}
     const base={...i.rich.base,color}
     const runs=i.rich.runs.map(r=>({...r,style:{...r.style,color}}))
@@ -242,7 +251,7 @@ byId('ink').onchange = e => {
   if (board.edit({ update })) {
     syncBoard()
   }
-}
+})
 
 function contextOpen() {
   return contextMenu.matches(':popover-open')
@@ -295,8 +304,13 @@ function moveTextInput(direct) {
   panelTextEditor.hidden = direct || !input.dataset.id
   const destination = direct ? inlineEditor : panelTextInput
   destination.prepend(input)
-  if (direct) input.removeAttribute('aria-describedby')
-  else input.setAttribute('aria-describedby', 'textTarget')
+  if (direct) {
+    input.removeAttribute('aria-describedby')
+    input.removeAttribute('aria-keyshortcuts')
+  } else {
+    input.setAttribute('aria-describedby', 'textTarget')
+    input.setAttribute('aria-keyshortcuts', 'Control+Shift+Enter')
+  }
   input.setSelectionRange(selectionStart, selectionEnd, selectionDirection)
   input.scrollTop = scrollTop
 }

@@ -234,6 +234,13 @@ document.addEventListener('compositionstart', () => { composing = true })
 document.addEventListener('compositionend', () => { composing = false })
 input.addEventListener('keydown', event => {
   if (event.isComposing || composing || event.keyCode === 229) return
+  if (event.key === 'Enter' && event.ctrlKey && event.shiftKey && inlineEditor.hidden) {
+    event.preventDefault()
+    const color = byId('rich-color')
+    color.focus()
+    color.click()
+    return
+  }
   if(event.key==='Tab'&&!event.ctrlKey&&inlineEditor.hidden) {
     event.preventDefault()
     indentText(event.shiftKey?-1:1)
