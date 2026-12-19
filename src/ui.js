@@ -341,6 +341,7 @@ function showPanel(id, visible) {
   const toggle = byId(id)
   byId(toggle.getAttribute('aria-controls')).hidden = !visible
   toggle.setAttribute('aria-expanded', String(visible))
+  refresh()
 }
 for (const id of ['leftToggle', 'rightToggle']) {
   byId(id).onclick = () => showPanel(id, byId(id).getAttribute('aria-expanded') !== 'true')
@@ -363,6 +364,7 @@ function setPanelWidth(width) {
   const value = Math.max(280, Math.min(640, Math.round(width)))
   body.style.setProperty('--panel', value + 'px')
   splitter.setAttribute('aria-valuenow', value)
+  refresh()
 }
 splitter.setAttribute('aria-valuemin', '280')
 splitter.setAttribute('aria-valuemax', '640')
