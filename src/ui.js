@@ -499,13 +499,15 @@ function focusMode(enabled) {
 byId('editMode').onclick = () => focusMode(false)
 byId('focusMode').onclick = () => focusMode(true)
 document.addEventListener('pointermove', e => {
-  if (!body.classList.contains('focus') || body.classList.contains('resizing') || drag || composing || document.querySelector(':popover-open')) return
+  if (presentationOpen() || !body.classList.contains('focus') || body.classList.contains('resizing') ||
+      drag || composing || document.querySelector(':popover-open')) return
   const distance = Math.min(e.clientX, e.clientY, innerWidth - e.clientX, innerHeight - e.clientY)
   if (distance <= 10) body.classList.add('peek')
   else if (e.target === canvas && !panel.contains(document.activeElement)) body.classList.remove('peek')
 })
 
 window.addEventListener('keydown', e => {
+  if (presentationKey(e)) return
   if (outputKey(e)) return
   if (!e.defaultPrevented && !composing && !e.isComposing && e.keyCode !== 229 &&
     (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
@@ -557,6 +559,7 @@ setupImages()
 setupOfbd()
 setupRecovery()
 setupOutput()
+setupPresentation()
 updateTool()
 new ResizeObserver(resize).observe(canvas)
 resize()
