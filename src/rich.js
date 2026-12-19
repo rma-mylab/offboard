@@ -87,7 +87,7 @@ function formatText(key,value) {
 function indentText(delta) {
   formatText('indent',Math.min(8,Math.max(0,Number(controls.get('indent').value)+delta)))
 }
-function styleField(key,title,options) {
+function styleField(key,title,options,fields='textStyle') {
   const label=document.createElement('label')
   label.textContent=title
   const el=document.createElement(Array.isArray(options)?'select':'input')
@@ -98,24 +98,27 @@ function styleField(key,title,options) {
   el.onchange=()=>formatText(key,el.type==='checkbox'?el.checked:el.type==='number'?
     Math.max(+el.min,Math.min(+el.max,Number(el.value))):el.value)
   label.append(el)
-  byId('rich').append(label)
+  byId(fields).append(label)
   controls.set(key,el)
 }
-styleField('font','フォント',['sans-serif','serif','monospace','Meiryo','Yu Gothic','Yu Mincho','Arial'].map(f=>[f,f]))
+styleField('font','フォント',[
+  ['sans-serif','ゴシック'],['serif','明朝'],['monospace','等幅'],['Meiryo','メイリオ'],
+  ['Yu Gothic','游ゴシック'],['Yu Mincho','游明朝'],['Arial','Arial']
+])
 styleField('size','サイズ',{min:8,max:120})
 styleField('color','文字色','color')
 styleField('marker','マーカー','color')
+for(const [k,t] of Object.entries({bold:'太字',italic:'斜体',underline:'下線',strike:'取消線'})) styleField(k,t)
 const clearMarker=document.createElement('button')
 clearMarker.textContent='マーカー解除'
 clearMarker.onclick=()=>formatText('marker',null)
-byId('rich').append(clearMarker)
-for(const [k,t] of Object.entries({bold:'太字',italic:'斜体',underline:'下線',strike:'取消線'})) styleField(k,t)
-styleField('list','リスト',[['','なし'],['dot','箇条書き'],['number','番号付き']])
-styleField('spacing','行間',{min:1,max:4,step:.1})
-styleField('indent','字下げ',{min:0,max:8})
-styleField('padding','余白',{min:0,max:80})
-styleField('align','水平',[['left','左'],['center','中央'],['right','右']])
-styleField('vertical','垂直',[['top','上'],['middle','中央'],['bottom','下']])
+byId('textStyle').append(clearMarker)
+styleField('list','リスト',[['','なし'],['dot','箇条書き'],['number','番号付き']],'textLayoutFields')
+styleField('spacing','行間',{min:1,max:4,step:.1},'textLayoutFields')
+styleField('indent','字下げ',{min:0,max:8},'textLayoutFields')
+styleField('padding','余白',{min:0,max:80},'textLayoutFields')
+styleField('align','水平',[['left','左'],['center','中央'],['right','右']],'textLayoutFields')
+styleField('vertical','垂直',[['top','上'],['middle','中央'],['bottom','下']],'textLayoutFields')
 styleField('shape','付箋',[['','維持'],['square','正方形'],['wide','横長'],['tall','縦長']])
 styleField('paper','紙色','color')
 const colors=document.createElement('datalist')

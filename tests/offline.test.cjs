@@ -285,6 +285,11 @@ test('生成HTMLのCSPは埋め込んだJSとCSSのハッシュだけを許可�
   }
 })
 
+async function openDisclosure(page, id) {
+  const disclosure = page.locator('#' + id)
+  if (!(await disclosure.evaluate(el => el.open))) await disclosure.locator('summary').click()
+}
+
 for (const channel of ['chrome', 'msedge']) {
   test(channel + ' 単一HTMLの初回起動と遮断検知', async t => {
     const dir = mkdtempSync(join(tmpdir(), 'offboard-'))
@@ -564,6 +569,7 @@ async function imagesTest(page) {
     return Array.from(ctx.getImageData(dx * ctx.getTransform().a, dy * ctx.getTransform().d, 1, 1).data)
   }, {u,v,id})
   const field = async (selector, value) => {
+    if (selector.startsWith('#number-')) await openDisclosure(page, 'dimensions')
     const el = page.locator(selector)
     await el.fill(String(value))
     await el.press('Tab')
@@ -763,6 +769,7 @@ async function navigation(page) {
     return Array.from(ctx.getImageData(0, 0, 64, 64).data)
   })
   assert.ok((await corner()).every(n => n === 255))
+  await openDisclosure(page, 'canvasSettings')
   await page.fill('#background', '#123456')
   const plain = await corner()
   assert.deepEqual(plain.slice(0, 4), [18, 52, 86, 255])
@@ -994,6 +1001,8 @@ async function contextMenuTest(page) {
 async function selectionPanelTest(page) {
   const canvas = page.locator('canvas')
   const editor = page.getByRole('textbox', {name: 'カードの文字'})
+  const dimensions = page.locator('#dimensions summary')
+  const canvasSettings = page.locator('#canvasSettings summary')
   const op = name => page.locator('#editing [data-op="' + name + '"]')
   const select = (...keys) => page.evaluate(ids => {
     selectItems(ids.map(id => board.get(id)))
@@ -1005,8 +1014,21 @@ async function selectionPanelTest(page) {
   assert.ok(await op('all').isVisible())
   assert.ok(!(await op('paste').isVisible()))
   assert.ok(!(await page.locator('#dimensions').isVisible()))
+  assert.ok(await canvasSettings.isVisible())
+  assert.ok(!(await page.locator('#background').isVisible()))
+  await canvasSettings.press('Enter')
+  assert.ok(await page.locator('#background').isVisible())
+  await canvasSettings.click()
+  assert.ok(!(await page.locator('#background').isVisible()))
   await canvas.click()
-  await page.locator('#dimensions').waitFor()
+  await dimensions.waitFor()
+  assert.ok(!(await page.locator('#number-x').isVisible()))
+  assert.ok(await page.locator('#membership').isVisible())
+  await dimensions.press('Space')
+  assert.ok(await page.locator('#number-x').isVisible())
+  assert.ok(!(await canvas.evaluate(el => el.classList.contains('pan'))))
+  await dimensions.click()
+  assert.ok(!(await page.locator('#number-x').isVisible()))
   assert.equal(await page.locator('#basis').inputValue(), 'area')
   assert.ok(await op('x0').isVisible())
   assert.ok(!(await op('xgap').isVisible()))
@@ -1017,6 +1039,11 @@ async function selectionPanelTest(page) {
   assert.ok(await editor.evaluate(el => el === document.activeElement))
   await editor.fill('未反映のカード')
   assert.match(await page.locator('#textTarget').textContent(), /未反映/)
+  const reflect = await page.locator('#draw').boundingBox()
+  const inputBox = await editor.boundingBox()
+  assert.ok(reflect.y >= inputBox.y + inputBox.height && reflect.y - inputBox.y - inputBox.height <= 16)
+  await canvasSettings.click()
+  assert.equal(await editor.inputValue(), '未反映のカード')
   await select(ids.area)
   assert.equal(await editor.inputValue(), '未反映のカード')
   assert.match(await page.locator('#textTarget').textContent(), /選択外.*未反映/)
@@ -1371,6 +1398,7 @@ async function editingTest(page) {
   // 回転前の矩形の四隅で代用すると、左端が約12pxずれる。
   await page.selectOption('#kind','O')
   await draw(60,70,180,110)
+  await openDisclosure(page, 'dimensions')
   await page.fill('#number-angle','45')
   await page.locator('#number-angle').press('Tab')
   await page.selectOption('#kind','R')
@@ -1435,6 +1463,7 @@ async function editingTest(page) {
   await op('unlockAll')
   await page.selectOption('#kind','R')
   await draw(60,100,180,140)
+  await openDisclosure(page, 'dimensions')
   await page.fill('#number-angle','90')
   await page.locator('#number-angle').press('Tab')
   await key('Escape')
@@ -1584,6 +1613,7 @@ async function groupsTest(page) {
     await click(100,140)
     await page.keyboard.press('ArrowRight')
     assert.equal((await state()).at(-1).points[0].x,after.at(-1).points[0].x+1)
+    await openDisclosure(page, 'dimensions')
     for(const [field,value] of [['w','100'],['angle','90']]) {
       await page.fill('#number-'+field,value)
       await page.locator('#number-'+field).press('Tab')
@@ -1628,6 +1658,7 @@ async function groupsTest(page) {
   assert.deepEqual(await state(),locked)
   await op('unlockAll')
   await page.keyboard.press('ArrowRight')
+  await openDisclosure(page, 'dimensions')
   for(const [key,value] of [['w','450'],['angle','90']]) {
     await page.fill('#number-'+key,value)
     await page.locator('#number-'+key).press('Tab')
@@ -1960,6 +1991,7 @@ async function richAcceptance(page) {
   await edit.press('Shift+Enter')
   await page.keyboard.insertText('二行目')
   await edit.evaluate(el=>el.setSelectionRange(0,3))
+  await openDisclosure(page, 'textLayout')
   await page.selectOption('#rich-list','dot')
   await commit()
   const box=await last()
@@ -1974,6 +2006,7 @@ async function richAcceptance(page) {
   await edit.press('Tab')
   assert.equal((await last()).type,'sticky')
   assert.equal(await page.evaluate(()=>items.length),4)
+  await openDisclosure(page, 'textLayout')
   for(const key of ['bold','italic','underline','strike']) await page.check('#rich-'+key)
   for(const [key,value] of Object.entries({size:'22',spacing:'1.6',color:'#334455',marker:'#ffaa00',paper:'#cce6ff'})) {
     await page.fill('#rich-'+key,value)
@@ -2009,12 +2042,14 @@ async function richAcceptance(page) {
     await drag(x-150,y-120,120,key==='R'?150:0)
     await page.mouse.dblclick(x-90,y-(key==='R'?45:120))
     await edit.fill('日本語の折り返し')
+    await openDisclosure(page, 'textLayout')
     await page.selectOption('#rich-align','right')
     await page.selectOption('#rich-vertical','bottom')
     await page.fill('#rich-padding','12')
     await commit()
     assert.equal((await last()).text,'日本語の折り返し')
     if(key==='R') {
+      await openDisclosure(page, 'dimensions')
       await page.fill('#number-angle','45')
       await page.press('#number-angle','Tab')
       assert.equal((await last()).angle,45)

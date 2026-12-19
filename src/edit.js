@@ -530,12 +530,12 @@ function setupEditing() {
     dimensions.append(row)
   }
   for(const [title,actions] of [
-    ['選択・クリップボード',{all:'全選択',clear:'選択解除',copy:'コピー',cut:'切り取り',paste:'貼付',duplicate:'複製',delete:'削除'}],
-    ['ロック',{full:'完全ロック',position:'位置ロック',unlock:'解除',unlockAll:'全解除',parent:'親を選択'}],
+    ['選択・クリップボード',{all:'全選択',clear:'選択解除',copy:'コピー',paste:'貼付',duplicate:'複製',cut:'切り取り',delete:'削除'}],
+    ['グループ',{group:'グループ化',ungroup:'グループ解除',parent:'親を選択',rename:'名前変更',join:'追加',extract:'取り出し'}],
     ['整列',{x0:'左',x1:'左右中央',x2:'右',y0:'上',y1:'上下中央',y2:'下'}],
     ['間隔・サイズ',{xgap:'横等間隔',ygap:'縦等間隔',sizeW:'幅を揃える',sizeH:'高さを揃える',sizeWH:'幅・高さを揃える'}],
-    ['グループ',{group:'グループ化',ungroup:'グループ解除',rename:'名前変更',join:'追加',extract:'取り出し'}],
-    ['重なり順',{front:'最前面',up:'1段前',down:'1段後ろ',back:'最背面'}]
+    ['重なり順',{front:'最前面',up:'1段前',down:'1段後ろ',back:'最背面'}],
+    ['ロック',{full:'完全ロック',position:'位置ロック',unlock:'解除',unlockAll:'全解除'}]
   ]) {
     const section=document.createElement('div')
     section.className='editing-actions'

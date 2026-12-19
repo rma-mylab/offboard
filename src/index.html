@@ -86,14 +86,16 @@
       <p id="summary">選択なし</p>
       <p id="selectionHint">キャンバスで編集する対象を選択してください。</p>
       <button id="openTextEditor" hidden>文字を編集</button>
-      <label hidden>文字色 <input id="ink" type="color" value="#1e40af"></label>
+      <label hidden>選択対象の文字色 <input id="ink" type="color" value="#1e40af"></label>
     </section>
     <section id="editing"><h3>操作</h3><p id="operationScope" hidden></p><select id="basis" aria-label="整列基準"><option value="range">選択範囲</option><option value="last">最後に選択</option><option value="area">所属エリア</option></select></section>
-    <section id="dimensions" hidden><h3>位置とサイズ</h3></section>
     <section id="membershipPanel" hidden>
       <label for="membership">所属エリア</label>
       <select id="membership"></select>
     </section>
+    <details id="dimensions" class="panel-disclosure" hidden>
+      <summary>位置とサイズ</summary>
+    </details>
     <section id="areaPanel" hidden>
       <h3>エリア</h3>
       <label>見出し<input data-area="text"></label>
@@ -122,7 +124,7 @@
     </section>
     <section id="drawingSettings">
       <h3 id="drawingHeading">描画設定</h3>
-      <label>描画の種類<select id="kind"></select></label>
+      <label>描画ツール<select id="kind"></select></label>
       <div id="eraser" hidden>
         <label>消しゴム<select id="erase"><option>一筆消去</option><option>部分消去</option></select></label>
         <label>直径 (px)<input id="size" type="range" min="4" max="100" value="24"></label>
@@ -130,11 +132,11 @@
       </div>
       <div id="format">
         <label>線色<input type="color" id="stroke"></label>
+        <label>塗り色<input type="color" id="fill"></label>
         <label>線を表示<input type="checkbox" id="line"></label>
         <label>太さ<input type="number" min="1" max="40" id="weight"></label>
         <label>線種<select id="dash"><option>実線</option><option>破線</option><option>点線</option></select></label>
         <label>線端<select id="tip"><option>三角</option><option>開き</option><option>丸</option></select></label>
-        <label>塗り色<input type="color" id="fill"></label>
         <label>塗りつぶし<input type="checkbox" id="solid"></label>
         <label>角丸半径<input type="number" id="radius" min="0" max="500"></label>
         <label>透明度 (%)<input type="number" id="fade" min="0" max="100"></label>
@@ -151,19 +153,28 @@
       <h3>文字編集</h3>
       <p id="textTarget"></p>
       <textarea aria-label="カードの文字" aria-describedby="textTarget" placeholder="Enter で反映、Shift+Enter で改行" rows="4" maxlength="10000" autocomplete="off" spellcheck="false"></textarea>
-      <fieldset id="rich"><legend>範囲を選択（未選択時は全文）</legend></fieldset>
-      <button id="draw" class="primary">反映</button>
-      <button id="discardTextDraft" hidden>未反映の編集を取り消す</button>
+      <div class="text-actions">
+        <button id="draw" class="primary">反映</button>
+        <button id="discardTextDraft" hidden>未反映の編集を取り消す</button>
+      </div>
+      <fieldset id="rich">
+        <legend>文字の書式（範囲選択なしで全文）</legend>
+        <div id="textStyle" class="text-fields"></div>
+        <details id="textLayout" class="panel-disclosure">
+          <summary>段落・配置</summary>
+          <div id="textLayoutFields" class="text-fields"></div>
+        </details>
+      </fieldset>
     </section>
-    <section>
-      <h3>キャンバス</h3>
+    <details id="canvasSettings" class="panel-disclosure">
+      <summary>キャンバス</summary>
       <label>背景色 <input type="color" id="background" value="#ffffff"></label>
       <label>補助表示
         <select id="guide" aria-label="補助表示">
           <option value="none">なし</option><option value="dots">ドット</option><option value="grid">グリッド</option>
         </select>
       </label>
-    </section>
+    </details>
   </div>
 </aside>
 <nav aria-label="表示操作">
