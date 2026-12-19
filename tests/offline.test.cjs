@@ -127,6 +127,8 @@ for (const channel of ['chrome', 'msedge']) {
       await t.test('集中モードと全画面', () => displayModes(page))
       await t.test('共通の画面部品と狭幅メニュー', () => layout(page))
       await t.test('.ofbd の独立コンテキスト往復と読込失敗時の保持', () => ofbdRoundtrip(browser, url, dir))
+      await t.test('手動保存、ダウンロード確認と保存対象の版', () => manualSaveTest(browser, url))
+      await t.test('画像付きファイルを開き、同じ保存先に繰り返し書き込める', () => overwriteImageFileTest(browser, url))
       await page.setViewportSize({width:390,height:740})
       assert.equal(await canvas.getAttribute('aria-label'), '入力中')
       assert.equal(await page.locator('b').count(), 0)
@@ -137,7 +139,7 @@ for (const channel of ['chrome', 'msedge']) {
       assert.ok((await canvas.boundingBox()).width > 300)
       await page.locator('#file').click()
       await page.locator('#about').click()
-      assert.match(await page.locator('dialog p').textContent(), /2026 R\.Matsu/)
+      assert.match(await page.getByRole('dialog', { name: 'ライセンス' }).locator('p').textContent(), /2026 R\.Matsu/)
       assert.equal((await page.locator('pre').textContent()).trim(),
         readFileSync('LICENSE','utf8').replace(/\r\n/g,'\n').trim())
       await page.locator('#close').click()
@@ -779,9 +781,10 @@ async function eraser(page, channel) {
 async function drawing(page) {
   const box = await page.locator('canvas').boundingBox()
   const move = (x,y) => page.mouse.move(box.x+x,box.y+y)
-  async function draw(x,y,u,v) {
+  async function draw(x,y,u,v,preview=false) {
     await move(x,y)
     await page.mouse.down()
+    if (preview) await page.evaluate(() => render())
     await page.mouse.move(box.x+u,box.y+v,{steps:6})
     await page.mouse.up()
   }
@@ -794,7 +797,7 @@ async function drawing(page) {
   const history = await page.evaluate(() => camera.past.length)
   for (const kind of ['R','O','A','L','round','triangle','diamond','both','bubble','poly','P']) {
     await page.selectOption('#kind',kind)
-    await draw(50,60,240,135)
+    await draw(50,60,240,135,kind==='A'||kind==='both')
     assert.equal(await page.evaluate(() => items.at(-1).kind),kind)
     assert.equal(await page.evaluate(() => tool),kind === 'P'?'P':'V')
     await page.keyboard.press('Escape')
@@ -1618,6 +1621,7 @@ async function ofbdRoundtrip(browser, url, dir) {
   try {
     const fresh = await context.newPage()
     await fresh.goto(url)
+    await fresh.evaluate(() => { window.showOpenFilePicker = undefined })
     const chooser = fresh.waitForEvent('filechooser')
     await fresh.click('#file')
     await fresh.click('#openBoard')
@@ -1672,5 +1676,222 @@ async function ofbdRoundtrip(browser, url, dir) {
     await context.close()
     await source.close()
     unlinkSync(path)
+  }
+}
+
+async function manualSaveTest(browser, url) {
+  const context = await browser.newContext({ offline: true, acceptDownloads: true })
+  try {
+    const page = await context.newPage()
+    await page.goto(url)
+    await page.evaluate(() => {
+      const verify = window.saveVerify = { events: [], blobs: [], pickers: 0, aborted: 0 }
+      document.addEventListener('offboard:manual-saved', e => verify.events.push(e.detail))
+      const handle = {
+        async requestPermission() { return verify.denied ? 'denied' : 'granted' },
+        async createWritable() {
+          let payload
+          return {
+            async write(file) { payload = file },
+            async close() {
+              if (verify.wait) await new Promise(resolve => { verify.finish = resolve })
+              if (verify.failClose) throw new DOMException('試験', 'NotReadableError')
+              verify.blobs.push(payload)
+            },
+            async abort() { verify.aborted++ }
+          }
+        }
+      }
+      window.showSaveFilePicker = async options => {
+        verify.pickers++
+        verify.active = navigator.userActivation.isActive
+        verify.suggestedName = options.suggestedName
+        if (verify.cancel) throw new DOMException('試験', 'AbortError')
+        return handle
+      }
+    })
+    const get = name => page.evaluate(name => window.saveVerify[name], name)
+    const set = (name, value) => page.evaluate(([name,value]) => { window.saveVerify[name] = value }, [name,value])
+    const save = async (id = 'writeBoard') => {
+      await page.click('#file')
+      await page.click('#' + id)
+    }
+    const edit = async value => {
+      await page.locator('.editor textarea').fill(value)
+      await page.click('#draw')
+    }
+    const waitState = value => page.waitForFunction(value => !ofbdBusy && byId('saveState').textContent === value, value)
+    const confirm = page.locator('#downloadConfirmation')
+
+    await page.locator('.editor textarea').fill('未反映')
+    await page.keyboard.press('Control+s')
+    assert.match(await page.textContent('#status'), /反映/)
+    assert.equal(await get('pickers'), 0)
+    await page.click('#draw')
+    await page.locator('#rich-bold').check()
+    await save()
+    assert.match(await page.textContent('#status'), /反映/)
+    assert.equal(await get('pickers'), 0)
+    await page.click('#draw')
+    await save()
+    await waitState('保存済み')
+    assert.equal(await get('pickers'), 1)
+    assert.equal(await get('active'), true)
+    assert.match(await get('suggestedName'), /\.ofbd$/)
+    assert.equal((await get('events')).length, 1)
+    const before = await page.evaluate(() => manualSaveVersion())
+    await edit('上書きする版')
+    const written = await page.evaluate(() => manualSaveVersion())
+    await set('wait', true)
+    await save()
+    await page.waitForFunction(() => !!saveVerify.finish)
+    await edit('書込中の変更')
+    await page.evaluate(() => saveVerify.finish())
+    await waitState('未保存')
+    await set('wait', false)
+    assert.equal(await get('pickers'), 1)
+    assert.deepEqual(await get('events'), [{version:before, method:'direct'}, {version:written, method:'direct'}])
+    assert.equal(await page.evaluate(async () => {
+      const { candidate } = await decodeOfbd(saveVerify.blobs.at(-1))
+      return candidate.snapshot().find(item => item.type === 'card').text
+    }), '上書きする版')
+    await page.click('#undo')
+    await waitState('保存済み')
+    await page.click('#redo')
+    await waitState('未保存')
+
+    await set('cancel', true)
+    await save('writeBoardAs')
+    await waitState('未保存')
+    assert.match(await page.textContent('#status'), /取り消し/)
+    assert.equal(await confirm.isVisible(), false)
+    assert.equal((await get('events')).length, 2)
+    await set('cancel', false)
+    await set('denied', true)
+    let download = page.waitForEvent('download')
+    await save()
+    const deniedFile = await download
+    await confirm.waitFor()
+    assert.match(await page.textContent('#downloadMessage'), /許可/)
+    assert.equal((await get('events')).length, 2)
+    download = page.waitForEvent('download')
+    await page.click('#retryDownload')
+    assert.equal((await download).suggestedFilename(), deniedFile.suggestedFilename())
+    assert.equal((await get('events')).length, 2)
+    await page.click('#closeDownload')
+    await confirm.waitFor({ state: 'hidden' })
+    await waitState('未保存')
+
+    await set('denied', false)
+    await set('failClose', true)
+    download = page.waitForEvent('download')
+    await save()
+    await download
+    await confirm.waitFor()
+    assert.match(await page.textContent('#downloadMessage'), /書き込めません/)
+    assert.equal(await get('aborted'), 1)
+    assert.equal((await get('events')).length, 2)
+    const downloaded = await page.evaluate(() => pendingDownload.version)
+    await page.evaluate(() => {
+      const record = board.get(card.id)
+      board.edit({ update: [{ ...record, text: 'より新しい版' }] })
+      syncBoard()
+    })
+    await page.click('#confirmDownload')
+    await waitState('未保存')
+    assert.deepEqual((await get('events')).at(-1), { version: downloaded, method: 'download' })
+
+    await page.evaluate(() => {
+      const verify = window.saveVerify
+      verify.open = 'cancel'
+      window.showOpenFilePicker = async () => {
+        if (verify.open === 'cancel') throw new DOMException('試験', 'AbortError')
+        return [{
+          async getFile() { return verify.open === 'invalid' ? new Blob(['試験']) : verify.blobs[0] },
+          async requestPermission() { return 'granted' },
+          async createWritable() {
+            return { async write(blob) { verify.openedWrite = blob }, async close() {}, async abort() {} }
+          }
+        }]
+      }
+    })
+    const originalHandle = await page.evaluateHandle(() => saveHandle)
+    for (const [scenario, message] of [['cancel', /取り消し/], ['invalid', /開けません/]]) {
+      await set('open', scenario)
+      await save('openBoard')
+      await waitState('未保存')
+      assert.match(await page.textContent('#status'), message)
+      assert.equal(await page.evaluate(handle => saveHandle === handle, originalHandle), true)
+    }
+    await set('open', 'valid')
+    page.once('dialog', e => e.accept())
+    await save('openBoard')
+    await waitState('保存済み')
+    assert.equal(await page.evaluate(handle => saveHandle === handle, originalHandle), false)
+    await edit('開いたファイルに上書き')
+    await save()
+    await waitState('保存済み')
+    assert.equal(await page.evaluate(() => saveVerify.openedWrite instanceof Blob), true)
+    assert.equal(await get('pickers'), 2)
+  } finally {
+    await context.close()
+  }
+}
+
+async function overwriteImageFileTest(browser, url) {
+  const context = await browser.newContext({ offline: true })
+  try {
+    const page = await context.newPage()
+    await page.goto(url)
+    await page.evaluate(async () => {
+      const surface = document.createElement('canvas')
+      surface.width = 16
+      surface.height = 12
+      const g = surface.getContext('2d')
+      g.fillStyle = '#6444a2'
+      g.fillRect(0, 0, 16, 12)
+      const image = await new Promise(resolve => surface.toBlob(resolve))
+      await importImages([image], { x: 20, y: 20 })
+      let stored = await encodeOfbd(board.snapshot(), currentOfbdSettings())
+      // FileSystemFileHandle の元ファイルが更新されると、以前の File は読めない。
+      let generation = 0
+      const snapshot = (blob, captured) => {
+        const slice = blob.slice.bind(blob), bytes = blob.arrayBuffer.bind(blob)
+        blob.slice = (...args) => snapshot(slice(...args), captured)
+        blob.arrayBuffer = async () => {
+          if (captured !== generation) throw new DOMException('obsolete snapshot', 'NotReadableError')
+          return bytes()
+        }
+        return blob
+      }
+      window.readWriteCount = () => generation
+      window.showOpenFilePicker = async () => [{
+        async getFile() { return snapshot(stored.slice(), generation) },
+        async requestPermission() { return 'granted' },
+        async createWritable() {
+          let pending
+          return { async write(file) { pending = file }, async close() { stored = pending; generation++ } }
+        }
+      }]
+      // 読み込む側が取り込み時の画像を再利用しないよう、別ボードに切り替える。
+      board.load([])
+      imageRefs.clear()
+      syncBoard()
+      resetManualSave(true)
+    })
+    await page.click('#file')
+    await page.click('#openBoard')
+    await page.waitForFunction(() => !ofbdBusy && byId('saveState').textContent === '保存済み')
+    for (const expected of [1, 2]) {
+      await page.click('#file')
+      await page.click('#writeBoard')
+      await page.waitForFunction(expected => !ofbdBusy && readWriteCount() === expected, expected)
+    }
+    await page.click('#file')
+    await page.click('#openBoard')
+    await page.waitForFunction(() => !ofbdBusy && byId('status').textContent === 'ボードを開きました')
+    assert.ok(await page.evaluate(() => items.some(i => i.asset && imageBitmaps.has(i.asset))))
+  } finally {
+    await context.close()
   }
 }

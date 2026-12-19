@@ -4,6 +4,7 @@ const paperColors=['#fff2ad','#ffcedd','#c8f3dc','#cce6ff','#e1d4ff']
 const initialStyle={font:'sans-serif',size:18,color:'#1e293b',spacing:1.4,indent:0,list:''}
 const initialBox={align:'center',vertical:'middle',padding:8}
 let draftText, marks, baseStyle, boxStyle, paper, shape, lastSticky
+let draftEdited = false, draftChange = 0
 const controls=new Map()
 const paragraphs=['spacing','indent','list']
 
@@ -14,6 +15,8 @@ function expandText(i) {
   return styles
 }
 function loadText(i={}) {
+  if (draftEdited) draftChange++
+  draftEdited = false
   draftText=input.value=i.text||''
   marks=expandText(i)
   baseStyle=i.rich?.base||{...initialStyle,color:i.ink||initialStyle.color}
@@ -41,6 +44,11 @@ input.onbeforeinput=e=>{
 }
 input.oninput=()=>{
   const next=input.value
+  if (next !== draftText) {
+    draftEdited = true
+    draftChange++
+    showSaveState()
+  }
   let a=0,b=draftText.length,c=next.length
   while(a<(editStart??b)&&a<b&&a<c&&draftText[a]===next[a]) a++
   while(b>a&&c>a&&draftText[b-1]===next[c-1]) { b--; c-- }
@@ -53,6 +61,9 @@ input.oninput=()=>{
   showStyle()
 }
 function formatText(key,value) {
+  draftEdited = true
+  draftChange++
+  showSaveState()
   let a=input.selectionStart,b=input.selectionEnd
   if(a===b) { a=0; b=draftText.length }
   if(paragraphs.includes(key)) {
@@ -232,10 +243,14 @@ input.onpaste=e=>{
 }
 let compositionBackup
 input.addEventListener('compositionstart',()=>{
-  compositionBackup={text:draftText,marks:marks.slice()}
+  compositionBackup={text:draftText,marks:marks.slice(),edited:draftEdited}
 })
 input.addEventListener('compositionend',()=>{
-  if(compositionBackup?.text===draftText) marks=compositionBackup.marks
+  if(compositionBackup?.text===draftText) {
+    marks=compositionBackup.marks
+    draftEdited=compositionBackup.edited
+    showSaveState()
+  }
   compositionBackup=null
   showStyle()
 })

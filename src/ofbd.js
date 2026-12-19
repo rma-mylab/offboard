@@ -6,6 +6,7 @@ const ofbdJson = v => new Blob([JSON.stringify(v)], { type: 'application/json' }
 const ofbdPreviewWidth = 512
 const ofbdPreviewHeight = 320
 let ofbdBusy = false
+let saveHandle, pendingDownload, cleanVersion, saved, saveDocumentId
 
 async function ofbdEntry(entries, path, max) {
   const entry = entries.get(path)
@@ -96,9 +97,10 @@ async function decodeOfbd(file) {
     for (const info of manifest.assets) {
       const raw = await ofbdEntry(entries, ofbdPath(info), info.bytes)
       ofbdCheck(raw.size === info.bytes)
-      const { type, key } = await identifyImage(raw)
+      const { type, key, bytes } = await identifyImage(raw)
       ofbdCheck(type === info.type && key === info.id, '埋め込み画像の形式またはハッシュが一致しません')
-      const asset = imageRefs.get(key)?.deref() || raw.slice(0, raw.size, type)
+      // 同じファイルを上書きした後も、編集中の画像と履歴から読み出せるようにする。
+      const asset = imageRefs.get(key)?.deref() || new Blob([bytes], { type })
       const bitmap = imageBitmaps.get(asset) || await decodeImage(asset)
       if (!imageBitmaps.has(asset)) bitmaps.set(asset, bitmap)
       ofbdCheck(bitmap.width === info.w && bitmap.height === info.h, '埋め込み画像の寸法が一致しません')
@@ -127,18 +129,21 @@ function currentOfbdSettings() {
     guide: byId('guide').value, view: { ...camera.view }
   }
 }
-async function openOfbd(file) {
+async function openOfbd(file, handle = null) {
   if (!file || ofbdBusy || importingImages || motion || gesture || drag || composing) return
   ofbdBusy = true
+  showSaveState()
   const before = items
   const beforeText = input.value
+  const beforeDraft = draftChange
   const beforeSettings = JSON.stringify(currentOfbdSettings())
   let loaded
   try {
     loaded = await decodeOfbd(file)
-    ofbdCheck(before === items && beforeText === input.value && beforeSettings === JSON.stringify(currentOfbdSettings()) &&
+    ofbdCheck(before === items && beforeText === input.value && beforeDraft === draftChange && beforeSettings === JSON.stringify(currentOfbdSettings()) &&
       !importingImages && !motion && !gesture && !drag && !composing,
     '読み込み中に操作が行われました。操作を終えてから開き直してください')
+    if (hasUnsavedChanges() && !confirm('未保存の変更があります。ボードを開いて現在の内容を置き換えますか？')) return
     board.load(loaded.candidate.snapshot())
     for (const [key, { asset, info }] of loaded.assets) {
       if (imageRefs.get(key)?.deref() !== asset) {
@@ -161,6 +166,8 @@ async function openOfbd(file) {
     byId('boardName').textContent = loaded.settings.name
     byId('background').value = loaded.settings.background
     byId('guide').value = loaded.settings.guide
+    resetManualSave(true)
+    saveHandle = handle
     chooseTool('V')
     syncBoard()
     announce('ボードを開きました')
@@ -169,40 +176,171 @@ async function openOfbd(file) {
   } finally {
     for (const bitmap of loaded?.bitmaps.values() || []) bitmap.close()
     ofbdBusy = false
+    showSaveState()
   }
 }
-async function downloadOfbd() {
-  if (ofbdBusy || importingImages || motion || gesture || drag || composing) return
+// 復旧（#20）はこの識別子で保存中の版と後続の編集を区別する。
+function manualSaveVersion(settings = currentOfbdSettings()) {
+  return JSON.stringify([saveDocumentId, board.revision, settings])
+}
+function hasUnsavedChanges() {
+  return cleanVersion !== manualSaveVersion() || draftEdited
+}
+function showSaveState() {
+  const state = ofbdBusy ? '処理中' : !saved || hasUnsavedChanges() ? '未保存' : '保存済み'
+  byId('saveState').textContent = state
+}
+function resetManualSave(fromFile) {
+  saveDocumentId = crypto.randomUUID()
+  saveHandle = null
+  pendingDownload = null
+  cleanVersion = manualSaveVersion()
+  saved = fromFile
+}
+function savedVersion(version, method) {
+  cleanVersion = version
+  saved = true
+  showSaveState()
+  document.dispatchEvent(new CustomEvent('offboard:manual-saved', {
+    detail: Object.freeze({ version, method })
+  }))
+}
+function ofbdFileName(name) {
+  return (name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim() || 'Offboard') + '.ofbd'
+}
+function startOfbdDownload({ file, name }) {
+  const link = document.createElement('a')
+  const url = URL.createObjectURL(file)
+  link.href = url
+  link.download = name
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+function offerOfbdDownload(file, name, version, message) {
+  pendingDownload = { file, name, version }
+  startOfbdDownload(pendingDownload)
+  byId('downloadMessage').textContent = message ? `${message} ダウンロードを開始しました。` : 'ダウンロードを開始しました。'
+  byId('downloadConfirmation').showModal()
+  announce('保存先の確認を待っています')
+}
+
+async function saveOfbd(mode) {
+  if (ofbdBusy || importingImages || motion || gesture || drag || composing || dialog.open || byId('downloadConfirmation').open) return
+  byId('files').hidePopover()
+  if (draftEdited) return announce('先に編集中の文字・書式を反映してください')
+  finishWheel()
   ofbdBusy = true
+  showSaveState()
   try {
     const records = board.snapshot(), settings = currentOfbdSettings()
+    const version = manualSaveVersion(settings), name = ofbdFileName(settings.name)
+    let handle = mode === 'write' ? saveHandle : null
+    let fallback = ''
+    if (mode !== 'download') {
+      const reusing = Boolean(handle)
+      try {
+        if (reusing) {
+          if (await handle.requestPermission({ mode: 'readwrite' }) !== 'granted') {
+            handle = null
+            fallback = '上書きの許可を得られませんでした。'
+          }
+        } else if (typeof window.showSaveFilePicker === 'function') {
+          handle = await window.showSaveFilePicker({ suggestedName: name, types: [
+            { description: 'Offboard ボード', accept: { 'application/zip': ['.ofbd'] } }
+          ], excludeAcceptAllOption: true })
+        } else fallback = 'この環境では直接保存を利用できません。'
+      } catch (error) {
+        if (error.name === 'AbortError') return announce('保存を取り消しました')
+        if (!['NotAllowedError', 'SecurityError', 'NotSupportedError'].includes(error.name)) throw error
+        handle = null
+        fallback = '直接保存を利用できませんでした。'
+      }
+    }
     const file = await encodeOfbd(records, settings)
-    const link = document.createElement('a')
-    const url = URL.createObjectURL(file)
-    link.href = url
-    link.download = (settings.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim() || 'Offboard') + '.ofbd'
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-    announce('ボードをダウンロードしました')
+    if (!handle) return offerOfbdDownload(file, name, version, fallback)
+    let writable
+    try {
+      writable = await handle.createWritable()
+      await writable.write(file)
+      await writable.close()
+    } catch (error) {
+      if (writable) {
+        try { await writable.abort() } catch { /* 既に終了したストリーム。 */ }
+      }
+      offerOfbdDownload(file, name, version, 'ファイルに書き込めませんでした。')
+      return
+    }
+    saveHandle = handle
+    savedVersion(version, 'direct')
+    announce(hasUnsavedChanges() ? '保存しました。後から行った変更は未保存です' : 'ボードを保存しました')
   } catch (error) {
     announce('ボードを保存できませんでした。' + error.message)
   } finally {
     ofbdBusy = false
+    showSaveState()
   }
 }
 function setupOfbd() {
+  resetManualSave(false)
   const picker = byId('boardFile')
-  byId('openBoard').onclick = () => {
+  byId('openBoard').onclick = async () => {
+    if (ofbdBusy) return
     byId('files').hidePopover()
-    if (!ofbdBusy) picker.click()
+    if (typeof window.showOpenFilePicker !== 'function') return picker.click()
+    ofbdBusy = true
+    showSaveState()
+    let file, handle
+    try {
+      const handles = await window.showOpenFilePicker({ types: [
+        { description: 'Offboard ボード', accept: { 'application/zip': ['.ofbd'] } }
+      ], excludeAcceptAllOption: true })
+      handle = handles[0]
+      file = await handle.getFile()
+    } catch (error) {
+      if (error.name === 'AbortError') announce('読み込みを取り消しました')
+      else if (['NotAllowedError', 'SecurityError', 'NotSupportedError'].includes(error.name)) {
+        byId('openBoardFallback').hidden = false
+        byId('files').showPopover()
+        announce('ファイル選択で開く、を選んでください')
+      } else announce('ボードを開けませんでした。' + error.message)
+    } finally {
+      ofbdBusy = false
+      showSaveState()
+    }
+    if (file) openOfbd(file, handle)
+  }
+  byId('openBoardFallback').onclick = () => {
+    if (ofbdBusy) return
+    byId('files').hidePopover()
+    picker.click()
   }
   picker.onchange = () => {
     const [file] = picker.files
     picker.value = ''
     openOfbd(file)
   }
-  byId('saveBoard').onclick = () => {
-    byId('files').hidePopover()
-    downloadOfbd()
+  byId('writeBoard').onclick = () => saveOfbd('write')
+  byId('writeBoardAs').onclick = () => saveOfbd('new')
+  byId('saveBoard').onclick = () => saveOfbd('download')
+  const confirmation = byId('downloadConfirmation')
+  confirmation.onclose = () => {
+    if (confirmation.open) return
+    if (pendingDownload) announce('ダウンロードの保存は未確認です')
+    pendingDownload = null
   }
+  byId('confirmDownload').onclick = () => {
+    if (!pendingDownload) return
+    const { version } = pendingDownload
+    pendingDownload = null
+    savedVersion(version, 'download')
+    confirmation.close()
+    announce(hasUnsavedChanges() ? '保存を確認しました。後から行った変更は未保存です' : 'ダウンロード保存を確認しました')
+  }
+  byId('retryDownload').onclick = () => { if (pendingDownload) startOfbdDownload(pendingDownload) }
+  byId('closeDownload').onclick = () => confirmation.close()
+  window.addEventListener('beforeunload', event => {
+    if (!ofbdBusy && !hasUnsavedChanges()) return
+    event.preventDefault()
+    event.returnValue = true
+  })
 }

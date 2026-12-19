@@ -95,5 +95,5 @@ async function identifyImage(file) {
   const type = inspectImage(bytes)
   const digest = await crypto.subtle.digest('SHA-256', bytes)
   const key = [...new Uint8Array(digest)].map(n => n.toString(16).padStart(2, '0')).join('')
-  return { type, key }
+  return { type, key, bytes }
 }
