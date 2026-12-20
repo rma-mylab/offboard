@@ -322,6 +322,8 @@ for (const channel of ['chrome', 'msedge']) {
       const close = dialog.getByRole('button', { name: '閉じる' })
       for (const width of [1280, 360]) {
         await page.setViewportSize({ width, height: 740 })
+        // The app dismisses popovers when the browser dispatches its resize event.
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
         await fileMenu.press('Enter')
         await about.press('Enter')
         await icon.waitFor({ state: 'visible' })
