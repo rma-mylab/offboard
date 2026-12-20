@@ -552,9 +552,19 @@ byId('theme').onclick = () => {
   byId('theme').setAttribute('aria-pressed', String(body.classList.toggle('dark')))
   options.hidePopover()
 }
-byId('about').onclick = () => {
+byId('about').onclick = async () => {
   byId('files').hidePopover()
+  byId('file').focus()
   dialog.showModal()
+  const icon = byId('authorIcon')
+  if (!icon.hidden) return
+  // Decode the bundled image locally without adding an image source to the CSP.
+  const bytes = Uint8Array.from(atob(icon.dataset.webp), char => char.charCodeAt(0))
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/webp' })).catch(() => null)
+  if (!bitmap) return
+  icon.getContext('2d').drawImage(bitmap, 0, 0)
+  bitmap.close()
+  icon.hidden = false
 }
 byId('fullscreen').onclick = async () => {
   options.hidePopover()

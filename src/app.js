@@ -286,5 +286,5 @@ document.querySelector('#draw').onclick = commit
 byId('applyInlineText').onclick = commit
 byId('cancelInlineText').onclick = cancelText
 byId('discardTextDraft').onclick = cancelText
-const dialog = document.querySelector('dialog')
+const dialog = byId('aboutDialog')
 document.querySelector('#close').onclick = () => dialog.close()

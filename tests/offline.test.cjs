@@ -291,6 +291,62 @@ async function openDisclosure(page, id) {
 }
 
 for (const channel of ['chrome', 'msedge']) {
+  test(channel + ' 作者アイコンと署名をオフラインで表示する', async () => {
+    const url = pathToFileURL(join(process.cwd(), 'dist/offboard.html')).href
+    const browser = await chromium.launch({ channel, headless: true })
+    try {
+      const context = await browser.newContext({ offline: true })
+      const resources = []
+      context.on('request', request => {
+        if (request.url() !== url || request.resourceType() !== 'document') resources.push(request.url())
+      })
+      const page = await context.newPage()
+      page.setDefaultTimeout(5000)
+      const errors = []
+      page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
+      page.on('pageerror', error => errors.push(error.message))
+      await page.goto(url)
+      const artifacts = () => page.evaluate(async () => {
+        const records = board.snapshot()
+        const file = await encodeOfbd(records, currentOfbdSettings())
+        const png = await createOutputPng({ records, rect: outputBounds(records) },
+          { w: 320, h: 180, margin: 0 }, { background: '#ffffff', guide: 'none' })
+        return Promise.all([file, png].map(async blob =>
+          [...new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()))]))
+      })
+      const before = await artifacts()
+      const fileMenu = page.getByRole('button', { name: 'ファイル', exact: true })
+      const about = page.getByRole('button', { name: 'このアプリについて' })
+      const dialog = page.getByRole('dialog', { name: 'このアプリについて' })
+      const icon = dialog.locator('#authorIcon')
+      const close = dialog.getByRole('button', { name: '閉じる' })
+      for (const width of [1280, 360]) {
+        await page.setViewportSize({ width, height: 740 })
+        await fileMenu.press('Enter')
+        await about.press('Enter')
+        await icon.waitFor({ state: 'visible' })
+        assert.ok(await icon.evaluate(canvas =>
+          canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
+            .some((value, index) => index % 4 === 3 && value > 0)))
+        assert.ok(await dialog.getByText('© 2026 R.Matsu', { exact: true }).isVisible())
+        assert.match(await dialog.getByText('画面部品・SVGアイコン', { exact: false }).textContent(),
+          /Copyright \(c\) 2026 R\.Matsu/)
+        assert.equal((await dialog.locator('pre').textContent()).trim(),
+          readFileSync('LICENSE', 'utf8').replace(/\r\n/g, '\n').trim())
+        assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth))
+        assert.ok(await close.evaluate(el => el === document.activeElement))
+        await page.keyboard.press(width === 1280 ? 'Escape' : 'Enter')
+        await dialog.waitFor({ state: 'hidden' })
+        assert.ok(await fileMenu.evaluate(el => el === document.activeElement))
+      }
+      assert.deepEqual(await artifacts(), before)
+      assert.deepEqual(resources, [])
+      assert.deepEqual(errors, [])
+    } finally {
+      await browser.close()
+    }
+  })
+
   test(channel + ' 単一HTMLの初回起動と遮断検知', async t => {
     const dir = mkdtempSync(join(tmpdir(), 'offboard-'))
     const file = join(dir, '初回 起動.html')
@@ -439,12 +495,6 @@ for (const channel of ['chrome', 'msedge']) {
       await page.click('#rightToggle')
       await page.waitForSelector('#properties')
       assert.ok((await canvas.boundingBox()).width > 300)
-      await page.locator('#file').click()
-      await page.locator('#about').click()
-      assert.match(await page.getByRole('dialog', { name: 'ライセンス' }).locator('p').textContent(), /2026 R\.Matsu/)
-      assert.equal((await page.locator('pre').textContent()).trim(),
-        readFileSync('LICENSE','utf8').replace(/\r\n/g,'\n').trim())
-      await page.locator('#close').click()
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
       assert.deepEqual(events, [])
       assert.deepEqual(await page.evaluate(() => window.violations), [])

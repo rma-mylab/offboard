@@ -46,7 +46,7 @@
   <button id="discardCurrentBoard">保存せず閉じる</button>
   <input id="boardFile" type="file" accept=".ofbd" hidden>
   <hr>
-  <button id="about">ライセンス</button>
+  <button id="about" aria-haspopup="dialog">このアプリについて</button>
   <small>Offboard · 開発版</small>
 </div>
 <div id="outputs" popover>
@@ -219,11 +219,17 @@
     <button id="all" title="全体表示" aria-label="全体表示" class="icon"><svg class="i" viewBox="0 0 24 24"><path d="M3 9V5a2 2 0 0 1 2-2h4M15 3h4a2 2 0 0 1 2 2v4M21 15v4a2 2 0 0 1-2 2h-4M9 21H5a2 2 0 0 1-2-2v-4"/></svg></button>
   </div>
 </nav>
-<dialog aria-labelledby="heading">
-  <h2 id="heading">ライセンス</h2>
+<dialog id="aboutDialog" aria-labelledby="aboutHeading">
+  <h2 id="aboutHeading">このアプリについて</h2>
+  <div class="author-credit">
+    <!-- 作者提供画像の出典: https://github.com/rma-mylab/org-transition-maker/pull/79 -->
+    <canvas id="authorIcon" width="96" height="96" data-webp="@@authorIcon@@" aria-hidden="true" hidden></canvas>
+    <p>© 2026 R.Matsu</p>
+  </div>
+  <h3>ライセンス</h3>
   <p>画面部品・SVGアイコンの一部は組織・業務遷移図メーカー v2.1.1 より改変利用。<br>Copyright (c) 2026 R.Matsu（以下と同じ MIT License）</p>
   <pre>@@license@@</pre>
-  <button id="close" type="button">閉じる</button>
+  <button id="close" type="button" autofocus>閉じる</button>
 </dialog>
 <dialog id="downloadConfirmation" aria-labelledby="downloadHeading">
   <h2 id="downloadHeading">ダウンロード保存の確認</h2>
