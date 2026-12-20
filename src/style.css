@@ -79,6 +79,8 @@ kbd { font: 12px system-ui; color: var(--muted); margin-left: auto }
 #splitter:hover, #splitter:focus-visible, body.resizing #splitter { background: var(--sel) }
 body.resizing { cursor: col-resize; user-select: none }
 .panelBody { flex: 1; min-width: 0; overflow: auto; padding: 16px; border-left: 1px solid var(--line) }
+#properties[data-text-editing] [data-selection-setting] { display: none }
+#properties[data-text-editing] .editor { border-top: 0; margin-top: 0 }
 #closePanel { position: sticky; top: 0; float: right; margin: -4px -6px 0 8px; background: var(--paper) }
 h2 { font-size: 16px; margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line) }
 #tools h2 { padding-left: 8px }

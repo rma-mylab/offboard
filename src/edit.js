@@ -511,11 +511,19 @@ function setupEditing() {
   const panel=byId('editing')
   byId('basis').onchange=e=>{preferredBasis=e.target.value}
   byId('openTextEditor').onclick=()=>openPanelText()
-  byId('discardTextDraft').onclick=()=>{
-    loadText(board.get(input.dataset.id))
-    canvas.focus()
+  panelTextEditor.addEventListener('focusin',()=>{
+    if(inlineEditor.hidden&&!input.disabled) panelTextActive=true
     refresh()
-  }
+  })
+  panelTextEditor.addEventListener('focusout',refresh)
+  panelTextEditor.addEventListener('keydown',event=>{
+    if(event.defaultPrevented||event.isComposing||composing||event.keyCode===229) return
+    if(textHistoryKey(event)) return
+    if(event.key==='Escape') {
+      event.preventDefault()
+      cancelText()
+    }
+  })
   const dimensions=byId('dimensions')
   for(const [key,label] of Object.entries({x:'X',y:'Y',w:'幅',h:'高さ',angle:'角度'})) {
     const field=document.createElement('input')
@@ -588,7 +596,7 @@ function textTargetName(item) {
   const preview=item.text?.trim().replace(/\s+/g,' ').slice(0,30)
   return objectTypeLabel(item)+(preview?'「'+preview+'」':item.type==='card'?'（無題）':'')
 }
-function showEditing() {
+function showEditing(target) {
   const list=objects(), i=list[0]
   const panel=byId('editing'), dimensions=byId('dimensions')
   panel.hidden=dimensions.hidden=tool!=='V'
@@ -612,24 +620,33 @@ function showEditing() {
     }
     panel.hidden=!shown.size
   }
-  const memo=(draftEdited&&board.get(input.dataset.id))||list.find(writableText)||items.find(o=>o.type==='card')
-  if(!inlineEditor.hidden && (input.dataset.id!==memo?.id || (!draftEdited&&!selected.has(memo?.id))))
-    moveTextInput(false)
-  if(input.dataset.id!==memo?.id) {
+  const current=board.get(input.dataset.id)
+  if(!writableText(current) ||
+    !inlineEditor.hidden&&!draftEdited&&!composing&&!selected.has(current.id)) endTextEditing()
+  const active=textEditingActive()
+  const keepTarget=(active||draftEdited)&&writableText(current)
+  let memo=target||(keepTarget?current:null)
+  if(!memo&&tool==='V') {
+    if(selected.size===1&&writableText(i)) memo=i
+    if(!selected.size) memo=items.find(o=>o.type==='card')
+  }
+  if(input.dataset.id!==(memo?.id||'')) {
     inlineDraftId=undefined
     input.dataset.id=memo?.id||''
-    loadText(memo)
+    loadText(memo||undefined)
   }
-  panelTextEditor.hidden=!memo||!inlineEditor.hidden
+  byId('properties').toggleAttribute('data-text-editing',active)
+  panelTextInput.hidden=!inlineEditor.hidden
+  panelTextEditor.hidden=!memo||!active&&!draftEdited&&fullyLocked(memo)
   byId('applyInlineText').disabled=byId('rich').disabled=input.disabled=byId('draw').disabled=!memo||fullyLocked(memo)
   inlineColor.disabled = inlineBold.disabled = inlineSize.disabled = input.disabled
   showTextDraftStatus(memo)
 }
 function showTextDraftStatus(memo) {
   const openEditor=byId('openTextEditor')
-  openEditor.hidden=!memo||(!selected.has(memo.id)&&!draftEdited)||fullyLocked(memo)
+  openEditor.hidden=!memo||textEditingActive()||(!selected.has(memo.id)&&!draftEdited)||fullyLocked(memo)
   openEditor.textContent=draftEdited?'未反映の編集に戻る':'文字を編集'
-  byId('discardTextDraft').hidden=!draftEdited||!memo||!fullyLocked(memo)
+  byId('discardTextDraft').hidden=!memo||!textEditingActive()&&!draftEdited
   if(!memo) return
   const fallback=!selected.has(memo.id)
   byId('textTarget').textContent=(fallback?'選択外の編集対象':'編集対象')+'　'+textTargetName(memo)+

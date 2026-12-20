@@ -26,7 +26,8 @@ function prepareInlineText(sceneItems) {
   const active = document.activeElement
   return {item,layout,row,stop,start,end,direct,
     focused:direct && active===input,
-    toolbarFocused:direct && (inlineToolbar.contains(active) || colorSource===inlineColor && colorPalette.contains(active)),
+    toolbarFocused:direct && (inlineToolbar.contains(active) || panelTextEditor.contains(active) ||
+      (colorSource===inlineColor || colorSource===byId('rich-color')) && colorPalette.contains(active)),
     overflow:direct && !layout.label && (first.y<item.y || last.y+last.h>item.y+item.h)}
 }
 

@@ -4,6 +4,7 @@ const paperColors=['#fff2ad','#ffcedd','#c8f3dc','#cce6ff','#e1d4ff']
 const initialStyle={font:'sans-serif',size:18,color:'#1e293b',spacing:1.4,indent:0,list:''}
 const initialBox={align:'center',vertical:'middle',padding:8}
 let draftText, marks, baseStyle, loadedTextBase, boxStyle, paper, shape, lastSticky
+let loadedTextSource
 let draftEdited = false, draftChange = 0
 let beforeTextInput, compositionBackup
 const textPast = [], textFuture = []
@@ -20,12 +21,16 @@ function expandText(i) {
   for(const {start,end,style} of i.rich?.runs||[]) styles.fill(style,start,end)
   return styles
 }
+function textSource({id, type, text, ink, paper, rich} = {}) {
+  return JSON.stringify([id, type, text, ink, paper, rich])
+}
 function loadText(i={}) {
   if (draftEdited) draftChange++
   draftEdited = false
   textPast.length = textFuture.length = 0
   compositionBackup = beforeTextInput = undefined
   inlineAffinity = preferredTextX = null
+  loadedTextSource = textSource(i)
   draftText=input.value=i.text||''
   const legacy=i.type==='card'&&i.text&&!i.rich
   loadedTextBase=baseStyle=i.rich?.base||(legacy ?

@@ -119,6 +119,7 @@ function chooseTool(key) {
   if (key !== tool) {
     pinned = false
     moveTextInput(false)
+    panelTextActive = false
   }
   tool = key
   updateTool()
@@ -148,7 +149,8 @@ function syncBoard({ textApplied = false } = {}) {
   const ids=new Set(items.map(i=>i.id))
   for(const id of selected) if(!ids.has(id)) selected.delete(id)
   const memo = board.get(input.dataset.id)
-  if (!draftEdited || textApplied || !writableText(memo)) loadText(memo)
+  if (textApplied || !writableText(memo) ||
+      !draftEdited && !composing && (!textEditingActive() || textSource(memo) !== loadedTextSource)) loadText(memo)
   canvas.setAttribute('aria-label', memo?.text || '最初のメモ')
   cancelAnimationFrame(frame)
   render()
@@ -357,11 +359,22 @@ function keyboardContextPoint() {
   return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
 }
 
+function textEditingActive() {
+  return !inlineEditor.hidden || panelTextActive
+}
+
+function endTextEditing() {
+  inlineDraftId = undefined
+  moveTextInput(false)
+  panelTextActive = false
+}
+
 function moveTextInput(direct) {
   if (direct === !inlineEditor.hidden) return
   const { selectionStart, selectionEnd, selectionDirection, scrollTop } = input
   inlineEditor.hidden = !direct
-  panelTextEditor.hidden = direct || !input.dataset.id
+  panelTextActive = !direct
+  panelTextInput.hidden = direct
   const destination = direct ? inlineEditor : panelTextInput
   destination.prepend(input)
   if (direct) {
@@ -379,7 +392,10 @@ function moveTextInput(direct) {
 }
 
 function openPanelText(focus = input) {
+  if (composing) return
   moveTextInput(false)
+  panelTextActive = true
+  updatePanels()
   showPanel('rightToggle', true)
   if (body.classList.contains('focus')) body.classList.add('peek')
   focus.focus()
@@ -389,10 +405,12 @@ function openPanelText(focus = input) {
 function editCard(hit=objects()[0], direct=true, pointer) {
   if(composing||!writableText(hit)||fullyLocked(hit)) return
   if(draftEdited&&input.dataset.id!==hit.id) return continueTextDraft()
-  const resume = draftEdited && input.dataset.id === hit.id
+  const resume = (textEditingActive() || draftEdited) && input.dataset.id === hit.id
+  if (input.dataset.id !== hit.id) moveTextInput(false)
+  panelTextActive = false
   selected.clear()
   selected.add(hit.id)
-  showEditing()
+  showEditing(hit)
   if (direct) {
     if (narrow.matches) showPanel('rightToggle', false)
     inlineDraftId = hit.id
@@ -474,7 +492,7 @@ for (const button of document.querySelectorAll('[data-action]')) {
 }
 
 function showPanel(id, visible) {
-  if (id === 'rightToggle' && visible && narrow.matches) moveTextInput(false)
+  if (id === 'rightToggle' && visible && narrow.matches && !composing) moveTextInput(false)
   const toggle = byId(id)
   byId(toggle.getAttribute('aria-controls')).hidden = !visible
   toggle.setAttribute('aria-expanded', String(visible))
@@ -600,6 +618,10 @@ window.addEventListener('keydown', e => {
   }
   if (e.key === 'Escape') {
     if (drag) return endDrag(true)
+    if (e.target === canvas && textEditingActive()) {
+      e.preventDefault()
+      return cancelText()
+    }
     cancelTool()
     focusMode(false)
     return

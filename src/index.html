@@ -105,22 +105,22 @@
   <div class="panelBody">
     <button id="closePanel" title="編集パネルを閉じる" aria-label="編集パネルを閉じる" class="icon"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     <h2>編集パネル</h2>
-    <section>
+    <section data-selection-setting>
       <h3>選択対象</h3>
       <p id="summary">選択なし</p>
       <p id="selectionHint">キャンバスで編集する対象を選択してください。</p>
       <button id="openTextEditor" hidden>文字を編集</button>
       <button id="ink" type="button" hidden>選択対象の文字色</button>
     </section>
-    <section id="editing"><h3>操作</h3><p id="operationScope" hidden></p><select id="basis" aria-label="整列基準"><option value="range">選択範囲</option><option value="last">最後に選択</option><option value="area">所属エリア</option></select></section>
-    <section id="membershipPanel" hidden>
+    <section id="editing" data-selection-setting><h3>操作</h3><p id="operationScope" hidden></p><select id="basis" aria-label="整列基準"><option value="range">選択範囲</option><option value="last">最後に選択</option><option value="area">所属エリア</option></select></section>
+    <section id="membershipPanel" data-selection-setting hidden>
       <label for="membership">所属エリア</label>
       <select id="membership"></select>
     </section>
-    <details id="dimensions" class="panel-disclosure" hidden>
+    <details id="dimensions" class="panel-disclosure" data-selection-setting hidden>
       <summary>位置とサイズ</summary>
     </details>
-    <section id="areaPanel" hidden>
+    <section id="areaPanel" data-selection-setting hidden>
       <h3>エリア</h3>
       <label>見出し<input data-area="text"></label>
       <label>背景<input type="color" data-area="fill" value="#bfdbfe"></label>
@@ -131,7 +131,7 @@
       <button id="freeze"></button><button id="clone">内部ごと複製</button>
       <button id="drop">エリアのみ削除</button><button id="purge">内部ごと削除…</button>
     </section>
-    <section id="imageEdit" hidden>
+    <section id="imageEdit" data-selection-setting hidden>
       <h3>画像編集</h3>
       <button id="imageReplace">画像を差し替え</button>
       <button id="imageFlipX" aria-pressed="false">左右反転</button>
@@ -146,7 +146,7 @@
         <button id="imageCropReset">切抜きを解除</button>
       </fieldset>
     </section>
-    <section id="drawingSettings">
+    <section id="drawingSettings" data-selection-setting>
       <h3 id="drawingHeading">描画設定</h3>
       <label>描画ツール<select id="kind"></select></label>
       <div id="eraser" hidden>
@@ -177,7 +177,7 @@
       </div>
       <div class="text-actions">
         <button id="draw" class="primary">反映</button>
-        <button id="discardTextDraft" hidden>未反映の編集を取り消す</button>
+        <button id="discardTextDraft" hidden>取消</button>
       </div>
       <fieldset id="rich">
         <legend>文字の書式（範囲選択なしで全文）</legend>
@@ -188,7 +188,7 @@
         </details>
       </fieldset>
     </section>
-    <details id="canvasSettings" class="panel-disclosure">
+    <details id="canvasSettings" class="panel-disclosure" data-selection-setting>
       <summary>キャンバス</summary>
       <label>背景色 <input type="color" id="background" value="#ffffff"></label>
       <label>補助表示
