@@ -60,7 +60,7 @@
   <input id="imageFiles" type="file" hidden>
 </aside>
 <main>
-  <canvas tabindex="0" aria-label="ボードの描画領域" aria-keyshortcuts="Shift+F10 ContextMenu"></canvas>
+  <canvas tabindex="0" aria-label="ボードの描画領域" aria-keyshortcuts="Shift+F10 ContextMenu Alt+F10"></canvas>
   <div id="outputPicker" hidden>
     <div id="outputOutline" hidden></div>
     <div class="output-pick-controls">
@@ -71,15 +71,24 @@
   <div id="floating" class="popup" role="toolbar" aria-label="選択操作" hidden>
     <button data-action="selection">拡大</button>
     <button data-action="edit">文字を編集</button>
+    <button id="canvasInk" class="icon" type="button" aria-label="選択対象の文字色" data-tooltip="選択対象の文字色"></button>
+    <button id="canvasStroke" class="icon" type="button" aria-label="線色" data-tooltip="線色"></button>
+    <button id="canvasFill" class="icon" type="button" aria-label="塗り色" data-tooltip="塗り色"></button>
+    <button id="canvasDuplicate" class="icon" type="button" aria-label="複製" data-tooltip="複製"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 4H6a2 2 0 0 0-2 2v10"/></svg></button>
+    <button id="canvasFront" class="icon" type="button" aria-label="最前面" data-tooltip="最前面"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14M12 10v10m-5-5 5-5 5 5"/></svg></button>
     <button data-action="clear">解除</button>
   </div>
   <div id="inlineEditor" role="group" aria-label="キャンバス上の文字編集" hidden>
-    <div class="text-actions">
+    <div id="inlineToolbar" class="text-actions" role="toolbar" aria-label="文字編集の操作">
+      <button id="inlineColor" class="icon" type="button" aria-label="文字色" data-tooltip="文字色"></button>
+      <button id="inlineBold" class="icon" type="button" aria-label="太字" data-tooltip="太字" aria-pressed="false"><strong aria-hidden="true">B</strong></button>
+      <input id="inlineSize" type="number" min="8" max="120" step="any" aria-label="文字サイズ" data-tooltip="文字サイズ">
       <button id="applyInlineText" class="primary" title="Enterで反映">反映</button>
       <button id="showTextFormatting">書式…</button>
       <button id="cancelInlineText" title="Escで取り消す">取消</button>
     </div>
   </div>
+  <div id="canvasTooltip" aria-hidden="true" hidden></div>
   <div id="context" popover="manual" role="menu" aria-label="キャンバスの操作">
     <button role="menuitem" tabindex="-1" data-action="edit">文字を編集</button>
     <button role="menuitem" tabindex="-1" data-action="membership">所属を変更…</button>

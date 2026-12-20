@@ -53,6 +53,8 @@ function render() {
   showSaveState()
   if (motion || gesture || drag || wheelStart) floating.hidden = true
   positionInlineEditor()
+  if (colorToolbar) positionColorPalette()
+  positionCanvasTooltip()
 }
 
 function refresh() {

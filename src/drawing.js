@@ -282,9 +282,8 @@ function setupDrawing() {
 function targets() {
   return tool==='V'?items.filter(i=>i.kind&&selected.has(i.id)):[]
 }
-function drawingColorContext(key) {
+function drawingColorContext(key, chosen = targets()) {
   if (tool === 'E') return
-  const chosen = targets()
   if (!chosen.length) return { key: tool, scope: '次の描画', colors: [preset[key]] }
   const editable = chosen.filter(i => !fullyLocked(i))
   if (!editable.length) return
@@ -294,12 +293,12 @@ function drawingColorContext(key) {
     colors: editable.map(i => i.format[key])
   }
 }
-function applyFormat(change) {
-  const update=targets().filter(i=>!fullyLocked(i)).map(i=>({...i,format:{...i.format,...change}}))
+function applyFormat(change, chosen = targets()) {
+  const update=chosen.filter(i=>!fullyLocked(i)).map(i=>({...i,format:{...i.format,...change}}))
   if(update.length) {
     board.edit({update})
     items=board.snapshot()
-  } else if(!targets().length) Object.assign(preset,change)
+  } else if(!chosen.length) Object.assign(preset,change)
   refresh()
 }
 function showDrawing() {

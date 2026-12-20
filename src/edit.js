@@ -338,6 +338,12 @@ function handle(i) {
   return {x:b.x+b.w/2,y:b.y+b.h+18/camera.view.zoom}
 }
 const imageGrip=i=>turn(i,{x:i.x+i.w,y:i.y+i.h})
+function resizeGrips(i) {
+  if (i.type==='sticky') return [stickyGrip(i)]
+  if (i.type==='image') return [imageGrip(i)]
+  if (i.type==='connector') return i.points.map(p=>turn(i,p))
+  return []
+}
 function startMotion(e,hit) {
   const p=cursorPoint(e), list=objects()
   if(hit&&!selected.has(hit.id)&&!e.altKey) hit=rootOf(hit)
@@ -452,12 +458,8 @@ function overlay() {
     }
   }
   const dots=hints.slice()
-  if(!motion&&list.length===1&&list[0].type==='sticky'&&!motionLocked(list[0]))
-    dots.push(stickyGrip(list[0]))
-  if(!motion&&list.length===1&&list[0].type==='image'&&!motionLocked(list[0]))
-    dots.push(imageGrip(list[0]))
-  if(!motion&&list.length===1&&list[0].type==='connector'&&!motionLocked(list[0]))
-    dots.push(...list[0].points.map(p=>turn(list[0],p)))
+  if(!motion&&list.length===1&&!motionLocked(list[0]))
+    dots.push(...resizeGrips(list[0]))
   for(const p of dots) {
     ctx.beginPath()
     ctx.arc(p.x,p.y,5/zoom,0,Math.PI*2)
@@ -620,6 +622,7 @@ function showEditing() {
   }
   panelTextEditor.hidden=!memo||!inlineEditor.hidden
   byId('applyInlineText').disabled=byId('rich').disabled=input.disabled=byId('draw').disabled=!memo||fullyLocked(memo)
+  inlineColor.disabled = inlineBold.disabled = inlineSize.disabled = input.disabled
   showTextDraftStatus(memo)
 }
 function showTextDraftStatus(memo) {

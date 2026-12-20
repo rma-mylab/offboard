@@ -410,6 +410,8 @@ for (const channel of ['chrome', 'msedge']) {
       await page.reload()
       await t.test('表示位置での範囲選択・部分書式・IME・ロック', () => inlineTextAcceptance(page, context))
       await page.reload()
+      await t.test('右パネルを閉じた状態の選択・文字編集ツールバー', () => canvasToolbarAcceptance(page))
+      await page.reload()
       await t.test('カードの枠外にある行とキャレットの描画', () => inlineOverflowTest(page))
       await page.reload()
       await t.test('編集中に伸びた付箋でのクリックと範囲選択', () => inlineStickyGrowthTest(page))
@@ -1747,6 +1749,232 @@ async function inlineTextAcceptance(page, context) {
       return screenTextPoint(item,row.x+stop.x,row.y+row.h/2)
     })
     assert.ok(anchor.x>0 && anchor.x<surface.width && anchor.y>0 && anchor.y<surface.height)
+  } finally {
+    await page.setViewportSize(viewport)
+  }
+}
+
+async function canvasToolbarAcceptance(page) {
+  const viewport = page.viewportSize()
+  const panel = page.locator('#properties')
+  const canvas = page.locator('main > canvas')
+  const floating = page.locator('#floating')
+  const toolbar = page.locator('#inlineToolbar')
+  const tooltip = page.locator('#canvasTooltip')
+  const palette = page.locator('#colorPalette')
+  const text = page.locator('#boardTextInput')
+  const bold = page.locator('#inlineBold')
+  const size = page.locator('#inlineSize')
+  const ink = page.locator('#canvasInk')
+  const duplicate = page.locator('#canvasDuplicate')
+  const sizeOf = async locator => {
+    await locator.waitFor()
+    return locator.boundingBox()
+  }
+  const inside = (a,b) => a.x >= b.x && a.y >= b.y && a.x+a.width <= b.x+b.width && a.y+a.height <= b.y+b.height
+  const overlaps = (a,b) => a.x < b.x+b.width && a.x+a.width > b.x && a.y < b.y+b.height && a.y+a.height > b.y
+  const range = () => text.evaluate(el=>[el.selectionStart,el.selectionEnd,el.selectionDirection])
+  const styles = () => page.evaluate(() => marks.map(s=>[s.color,!!s.bold,s.size]))
+  const setup = async (edge, lock) => {
+    await page.waitForFunction(() => {
+      const rect = canvas.getBoundingClientRect()
+      return rect.width === width && rect.height === height && frame === null
+    })
+    return page.evaluate(({edge,lock}) => {
+      const base = {...initialStyle}
+      const x = width/2-130, y = edge === 'top' ? 4-height/2 : height/2-112
+      const memo = {...board.get(card.id),x,y,w:180,lock,text:'あいうえおか',
+        rich:{base,box:initialBox,runs:[]}}
+      commitScene({update:[memo]})
+      syncBoard()
+      const rect = canvas.getBoundingClientRect()
+      return {x:rect.left+width/2+x+50,y:rect.top+height/2+y+54}
+    },{edge,lock})
+  }
+  try {
+    await page.locator('#closePanel').click()
+    const point = await setup('bottom','position')
+    await page.mouse.click(point.x,point.y)
+    await floating.waitFor()
+    await canvas.press('Alt+F10')
+    assert.equal(await page.evaluate(()=>document.activeElement.dataset.action),'selection')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'canvasInk')
+    await tooltip.filter({hasText:'選択対象の文字色'}).waitFor()
+    await duplicate.hover()
+    await tooltip.filter({hasText:/^複製$/}).waitFor()
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'canvasInk')
+    await page.keyboard.press('Tab')
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'canvasDuplicate')
+    await page.keyboard.press('Shift+Tab')
+    await tooltip.filter({hasText:'選択対象の文字色'}).waitFor()
+    await page.keyboard.press('Enter')
+    await palette.waitFor()
+    assert.match(await page.locator('#colorScope').textContent(), /文字全体/)
+    await palette.getByRole('button',{name:'#2563eb',exact:true}).click()
+    assert.equal(await page.evaluate(()=>board.get(card.id).rich.base.color),'#2563eb')
+    await page.locator('#undo').click()
+    await duplicate.hover()
+    await tooltip.filter({hasText:'複製'}).waitFor()
+    const count = await page.evaluate(()=>items.length)
+    await duplicate.click()
+    assert.equal(await page.evaluate(()=>items.length),count+1)
+    await page.locator('#undo').click()
+    assert.equal(await page.evaluate(()=>items.length),count)
+
+    const area = await page.evaluate(() => {
+      const item = items.find(isArea)
+      selectItems([item])
+      refresh()
+      return item.id
+    })
+    await floating.waitFor()
+    await ink.waitFor()
+    assert.equal(await page.evaluate(()=>selected.values().next().value),area)
+    assert.ok(!(await duplicate.isVisible()))
+
+    const ids = await page.evaluate(() => {
+      const shape = board.create('drawing',{kind:'R',format:defaults,z:3,x:-140,y:-80,w:60,h:50})
+      const line = board.create('drawing',{kind:'L',format:defaults,z:4,x:-50,y:-30,w:90,h:0,
+        points:[{x:-50,y:-30},{x:40,y:-30}]})
+      commitScene({add:[shape,line]})
+      selectItems([shape,line])
+      syncBoard()
+      return [shape.id,line.id]
+    })
+    await page.locator('#canvasFill').click()
+    await palette.getByRole('button',{name:'#059669',exact:true}).click()
+    assert.deepEqual(await page.evaluate(ids=>ids.map(id=>board.get(id).format.fill),ids),
+      ['#059669',await page.evaluate(()=>defaults.fill)])
+    assert.ok(await page.locator('#canvasStroke').isVisible() && !(await ink.isVisible()))
+    assert.ok(!(await floating.locator('[data-action=edit]').isVisible()))
+
+    for (const edge of ['top','bottom']) {
+      await page.setViewportSize({width:390,height:480})
+      const point = await setup(edge,edge === 'top' ? null : 'position')
+      await page.mouse.click(point.x,point.y)
+      const handle = await canvas.evaluate(el => {
+        const p = handle(board.get(card.id))
+        const rect = el.getBoundingClientRect()
+        return {x:rect.left+width/2+p.x-9,y:rect.top+height/2+p.y-9,width:18,height:18}
+      })
+      assert.ok(!overlaps(await sizeOf(floating),handle))
+      await page.mouse.dblclick(point.x,point.y)
+      await toolbar.waitFor()
+      await text.press('Control+End')
+      await text.press('ArrowLeft')
+      await text.press('Shift+ArrowLeft')
+      await text.press('Shift+ArrowLeft')
+      assert.deepEqual(await range(),[3,5,'backward'])
+      const before = await styles()
+      const beforePixels = await canvas.evaluate(el=>el.toDataURL())
+      assert.ok(inside(await sizeOf(toolbar),await sizeOf(canvas)))
+      const caret = await page.evaluate(() => {
+        const {item,row,stop} = inlineText
+        const p = screenTextPoint(item,row.x+stop.x,row.y)
+        const rect = canvas.getBoundingClientRect()
+        return {x:rect.left+p.x-2,y:rect.top+p.y,width:4,height:row.h*camera.view.zoom}
+      })
+      assert.ok(!overlaps(await sizeOf(toolbar),caret))
+      assert.ok(!overlaps(await sizeOf(toolbar),handle))
+
+      await page.keyboard.press('Tab')
+      await tooltip.filter({hasText:/^文字色$/}).waitFor()
+      await page.keyboard.press('Enter')
+      await palette.waitFor()
+      assert.ok(inside(await sizeOf(palette),{x:0,y:0,width:390,height:480}))
+      assert.ok(!overlaps(await sizeOf(palette),caret))
+      assert.deepEqual(await range(),[3,5,'backward'])
+      assert.match(await page.locator('#colorScope').textContent(),/選択した文字/)
+      for (let i=0; i<10 && await page.evaluate(()=>document.activeElement.getAttribute('aria-label')) !== '#2563eb'; i++)
+        await page.keyboard.press('Tab')
+      assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('aria-label')),'#2563eb')
+      await page.keyboard.press('Enter')
+      await palette.waitFor({state:'hidden'})
+      await page.keyboard.press('Tab')
+      await tooltip.filter({hasText:/^太字$/}).waitFor()
+      await page.keyboard.press('Space')
+      assert.equal(await bold.getAttribute('aria-pressed'),'true')
+      await page.keyboard.press('Tab')
+      await tooltip.filter({hasText:/^文字サイズ$/}).waitFor()
+      await size.fill('30')
+      await page.keyboard.press('Enter')
+      const after = before.map((s,i)=>i>=3 && i<5 ? ['#2563eb',true,30] : s)
+      assert.deepEqual(await styles(),after)
+      assert.deepEqual(await range(),[3,5,'backward'])
+      assert.ok(!(await panel.isVisible()))
+      await page.waitForFunction(()=>frame===null && inlineText?.layout.lines.some(line=>line.glyphs.some(g=>g.s.size===30)))
+      assert.notEqual(await canvas.evaluate(el=>el.toDataURL()),beforePixels)
+      await page.keyboard.press('Control+z')
+      assert.equal((await styles())[3][2],18)
+      await page.keyboard.press('Control+y')
+      assert.deepEqual(await styles(),after)
+      await page.keyboard.press('Escape')
+      assert.ok(await text.evaluate(el=>document.activeElement===el))
+      assert.deepEqual(await range(),[3,5,'backward'])
+      await page.keyboard.press('Enter')
+      assert.deepEqual(await page.evaluate(()=>expandText(board.get(card.id)).map(s=>[s.color,!!s.bold,s.size])),after)
+      await page.locator('#undo').click()
+      assert.deepEqual(await page.evaluate(()=>expandText(board.get(card.id)).map(s=>[s.color,!!s.bold,s.size])),before)
+      await page.locator('#redo').click()
+      assert.deepEqual(await page.evaluate(()=>expandText(board.get(card.id)).map(s=>[s.color,!!s.bold,s.size])),after)
+    }
+
+    for (const viewport of [{width:1200,height:800},{width:390,height:300}]) {
+      await page.setViewportSize(viewport)
+      for (const edge of ['left','right']) {
+        const point = await page.evaluate(edge => {
+          camera.view = {x:0,y:0,zoom:1}
+          const rect = canvas.getBoundingClientRect()
+          const x = edge === 'left' ? 4-width/2 : width/2-184
+          const y = -height/2 + (height-100)*.13
+          const memo = {...board.get(card.id),x,y,w:180,h:100,lock:null,text:'abcdefghijklmno',
+            rich:{base:initialStyle,box:initialBox,runs:[]}}
+          commitScene({update:[memo]})
+          syncBoard()
+          return {x:rect.left+width/2+x+90,y:rect.top+height/2+y+50}
+        },edge)
+        await page.mouse.dblclick(point.x,point.y)
+        await toolbar.waitFor()
+        await page.keyboard.press('Control+End')
+        await page.keyboard.press('Tab')
+        await page.keyboard.press('Enter')
+        await palette.waitFor()
+        await page.waitForFunction(()=>frame===null)
+        const {caret,rotation} = await page.evaluate(() => {
+          const {item,row,stop} = inlineText
+          const p = screenTextPoint(item,row.x+stop.x,row.y)
+          const grip = handle(board.get(card.id))
+          const rect = canvas.getBoundingClientRect()
+          return {
+            caret:{x:rect.left+p.x-2,y:rect.top+p.y,width:4,height:row.h},
+            rotation:{x:rect.left+width/2+grip.x-9,y:rect.top+height/2+grip.y-9,width:18,height:18}
+          }
+        })
+        const menu = await sizeOf(palette)
+        assert.ok(inside(menu,{x:0,y:0,...viewport}), `${edge} ${viewport.width}: パレットが画面内に収まる`)
+        assert.ok(!overlaps(menu,caret), `${edge} ${viewport.width}: キャレットを覆わない`)
+        assert.ok(!overlaps(menu,rotation), `${edge} ${viewport.width}: 回転ハンドルを覆わない`)
+        assert.ok(!overlaps(menu,await sizeOf(toolbar)))
+        const swatch = palette.getByRole('group',{name:'基本色'}).getByRole('button',{name:'#dc2626',exact:true})
+        for (let i=0; i<16 && !(await swatch.evaluate(el=>document.activeElement===el)); i++)
+          await page.keyboard.press('Tab')
+        assert.ok(await swatch.evaluate(el=>document.activeElement===el))
+        await page.keyboard.press('Enter')
+        assert.ok(await page.evaluate(()=>marks.every(style=>style.color==='#dc2626')))
+        await page.locator('#cancelInlineText').click()
+      }
+    }
+    await page.setViewportSize({width:390,height:480})
+    const locked = await setup('bottom','full')
+    await page.mouse.dblclick(locked.x,locked.y)
+    assert.ok(!(await toolbar.isVisible()) && !(await ink.isVisible()))
+    assert.ok(!(await floating.locator('[data-action=edit]').isVisible()))
+    await canvas.press('Shift+F10')
+    await page.locator('#context').waitFor()
+    assert.ok(!(await page.locator('#context [data-action=edit]').isVisible()))
+    await page.keyboard.press('Escape')
   } finally {
     await page.setViewportSize(viewport)
   }

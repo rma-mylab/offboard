@@ -9,6 +9,10 @@ let beforeTextInput, compositionBackup
 const textPast = [], textFuture = []
 const controls=new Map()
 const paragraphs=['spacing','indent','list']
+const inlineToolbar = byId('inlineToolbar')
+const inlineColor = byId('inlineColor')
+const inlineBold = byId('inlineBold')
+const inlineSize = byId('inlineSize')
 
 // textarea と同じ UTF-16 オフセット。編集時のみ展開し、Board は連続した書式ごとに保持。
 function expandText(i) {
@@ -33,7 +37,7 @@ function loadText(i={}) {
   for(const key of ['paper','shape']) controls.get(key).parentElement.hidden=i.type!=='sticky'
   showStyle()
 }
-function showStyle() {
+function showStyle(syncSize = false) {
   const style=input.selectionStart===input.selectionEnd?baseStyle:marks[input.selectionStart]||baseStyle
   for(const [key,el] of controls) {
     const value=({paper,shape,...boxStyle,...style})[key]
@@ -41,6 +45,17 @@ function showStyle() {
     else if(el.type==='checkbox') el.checked=!!value
     else el.value=value??'#ffff80'
   }
+  if (inlineEditor.hidden) return
+  const { selectionStart: start, selectionEnd: end } = input
+  const styles = start === end ? [baseStyle, ...marks] : marks.slice(start, end)
+  const bold = !!styles[0].bold
+  inlineBold.setAttribute('aria-pressed', styles.every(style => !!style.bold === bold) ? String(bold) : 'mixed')
+  if (syncSize || document.activeElement !== inlineSize) {
+    inlineSize.value = inlineSize.defaultValue =
+      styles.every(style => style.size === styles[0].size) ? styles[0].size : ''
+    inlineSize.placeholder = styles[0].size
+  }
+  showColor(inlineColor, styles.map(style => style.color))
 }
 function textRangeColors() {
   const { selectionStart: start, selectionEnd: end } = input
@@ -143,7 +158,46 @@ function formatText(key,value) {
     if(!a&&b===draftText.length) baseStyle={...baseStyle,[key]:value}
     for(let j=a;j<b;j++) marks[j]={...marks[j],[key]:value}
   }
+  if (!inlineEditor.hidden) revealTextCaret = true
   updateTextDraft()
+}
+function textColorContext() {
+  const memo = board.get(input.dataset.id)
+  if (!writableText(memo) || fullyLocked(memo) || composing) return
+  const { selectionStart: start, selectionEnd: end } = input
+  return {
+    key: [memo.id, draftChange, start, end].join(','),
+    colors: textRangeColors(),
+    scope: textTargetName(memo) + (start === end ? ' の文字全体（反映前）' : ' の選択した文字（反映前）')
+  }
+}
+bindColor(inlineColor, () => !inlineEditor.hidden && textColorContext(), color => formatText('color', color), inlineToolbar)
+inlineBold.onclick = () => formatText('bold', inlineBold.getAttribute('aria-pressed') !== 'true')
+function applyInlineSize() {
+  if (inlineEditor.hidden) return
+  if (inlineSize.value !== inlineSize.defaultValue && Number.isFinite(inlineSize.valueAsNumber)) {
+    const size = Math.max(Number(inlineSize.min), Math.min(Number(inlineSize.max), inlineSize.valueAsNumber))
+    formatText('size', size)
+  }
+  showStyle(true)
+}
+inlineSize.onchange = applyInlineSize
+inlineToolbar.onkeydown = event => {
+  if (event.isComposing || composing || event.keyCode === 229) return
+  if (textHistoryKey(event)) {
+    showStyle(true)
+  } else if (event.key === 'Escape') {
+    event.preventDefault()
+    if (event.target === inlineSize) inlineSize.value = inlineSize.defaultValue
+    input.focus({preventScroll:true})
+  } else if (event.target === inlineSize && event.key === 'Enter') {
+    event.preventDefault()
+    applyInlineSize()
+  }
+}
+for (const event of ['focusin','focusout']) {
+  inlineToolbar.addEventListener(event, refresh)
+  colorPalette.addEventListener(event, refresh)
 }
 function indentText(delta) {
   formatText('indent',Math.min(8,Math.max(0,Number(controls.get('indent').value)+delta)))
@@ -155,16 +209,7 @@ function styleField(key,title,options,fields='textStyle') {
     button.type = 'button'
     button.textContent = title
     button.title = '文字欄から Ctrl＋Shift＋Enter で開く'
-    bindColor(button, () => {
-      const memo = board.get(input.dataset.id)
-      if (!writableText(memo) || fullyLocked(memo)) return
-      const { selectionStart: start, selectionEnd: end } = input
-      return {
-        key: [memo.id, draftChange, start, end].join(','),
-        colors: textRangeColors(),
-        scope: textTargetName(memo) + (start === end ? ' の文字全体（反映前）' : ' の選択した文字（反映前）')
-      }
-    }, color => formatText('color', color))
+    bindColor(button, textColorContext, color => formatText('color', color))
     byId(fields).append(button)
     controls.set(key, button)
     return
