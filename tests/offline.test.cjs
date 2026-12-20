@@ -1980,7 +1980,8 @@ async function canvasToolbarAcceptance(page) {
 
     for (const viewport of [{width:1200,height:800},{width:390,height:300}]) {
       await page.setViewportSize(viewport)
-      if (await panel.isVisible()) await page.locator('#closePanel').click()
+      if (viewport.width > 720) await page.locator('#closePanel').click()
+      await panel.waitFor({state:'hidden'})
       for (const edge of ['left','right']) {
         await page.waitForFunction(() => {
           const rect = canvas.getBoundingClientRect()
