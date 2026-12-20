@@ -262,6 +262,10 @@ function scheduleOutputPreview(reset = false) {
 function openOutput(mode) {
   if (outputBusy || !outputPicker.hidden || dialog.open || byId('storageDialog').open ||
       byId('downloadConfirmation').open || drag || motion || gesture || ofbdBusy || importingImages) return
+  if (mode === 'png' && draftEdited) {
+    byId('outputs').hidePopover()
+    return announce('先に編集中の文字・書式を反映してください')
+  }
   if (!outputDialog.open) {
     outputFocus = document.activeElement
     outputViewport = outputViewRect()
