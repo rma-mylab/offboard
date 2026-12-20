@@ -205,7 +205,7 @@ function updatePanels() {
     all: true,
     origin: true
   }
-  for (const button of floating.querySelectorAll('button')) button.disabled = !allowed[button.dataset.action]
+  for (const button of floating.querySelectorAll('[data-action]')) button.hidden = !allowed[button.dataset.action]
   for (const button of contextButtons) {
     const action = button.dataset.action
     button.hidden = button.disabled = !allowed[action]
@@ -213,21 +213,22 @@ function updatePanels() {
   contextMenu.querySelector('hr').hidden = !chosen.length
   if (contextOpen() && (contextItems !== items || contextSelection.size !== selected.size ||
       [...contextSelection].some(id => !selected.has(id)))) closeContext()
-  floating.hidden = true
-  if (!first || tool !== 'V' || !inlineEditor.hidden || drag || wheelStart || contextOpen() || body.classList.contains('focus')) return
+  if (!first || tool !== 'V' || !inlineEditor.hidden || drag || wheelStart || contextOpen() || body.classList.contains('focus')) {
+    floating.hidden = true
+    return
+  }
   const { x, y, zoom } = camera.view
-  const rect=box(first)
+  const rect=envelope(chosen)
   const left = width / 2 + (rect.x - x) * zoom
   const top = height / 2 + (rect.y - y) * zoom
   const bottom = top + rect.h * zoom
   const visibleWidth = visibleCanvasWidth()
-  if (visibleWidth < 32 || left >= visibleWidth || top > height || left + rect.w * zoom < 0 || bottom < 0) return
-  floating.style.maxWidth = visibleWidth + 'px'
-  floating.hidden = false
-  const size = floating.getBoundingClientRect()
-  const above = top - size.height - 8
-  floating.style.left = Math.max(0, Math.min(left + (rect.w * zoom - size.width) / 2, visibleWidth - size.width)) + 'px'
-  floating.style.top = Math.max(0, Math.min(above >= 0 ? above : bottom + 30, height - size.height)) + 'px'
+  floating.hidden = visibleWidth < 40 || left >= visibleWidth || top > height || left + rect.w * zoom < 0 || bottom < 0
+  if (floating.hidden) return
+  byId('canvasFront').hidden = !objects().some(removable)
+  updateCanvasColor(byId('canvasInk'), ink)
+  for (const [key,button] of canvasDrawingColors) updateCanvasColor(button, canvasDrawingContext(key))
+  placeCanvasToolbar(floating, rect, visibleWidth)
 }
 
 const canSetInk = i => (isArea(i) || writableText(i)) && !i.kind && !fullyLocked(i)
@@ -242,7 +243,8 @@ function inkColorContext(chosen) {
       ...(i.rich?.runs.map(run => run.style.color) || [])])
   }
 }
-bindColor(byId('ink'), () => inkColorContext(items.filter(i => selected.has(i.id))), color => {
+const selectedInkContext = () => !floating.hidden && inkColorContext(items.filter(i => selected.has(i.id)))
+function applyInkColor(color) {
   const update = items.filter(i=>selected.has(i.id)&&canSetInk(i)).map(i=>{
     if(!i.rich) return {...i,ink:color}
     const base={...i.rich.base,color}
@@ -252,7 +254,54 @@ bindColor(byId('ink'), () => inkColorContext(items.filter(i => selected.has(i.id
   if (board.edit({ update })) {
     syncBoard()
   }
-})
+}
+bindColor(byId('ink'), () => inkColorContext(items.filter(i => selected.has(i.id))), applyInkColor)
+bindColor(byId('canvasInk'), selectedInkContext, applyInkColor, floating)
+
+const canvasDrawingColors = new Map([['stroke',byId('canvasStroke')],['fill',byId('canvasFill')]])
+const canvasColorTargets = key => targets().filter(i => key === 'stroke' || !linear(i.kind))
+function canvasDrawingContext(key) {
+  const chosen = canvasColorTargets(key)
+  if (!floating.hidden && chosen.length) return drawingColorContext(key, chosen)
+}
+for (const [key,button] of canvasDrawingColors)
+  bindColor(button, () => canvasDrawingContext(key), color => applyFormat({[key]:color},canvasColorTargets(key)), floating)
+function updateCanvasColor(button, state) {
+  button.hidden = !state
+  if (state) showColor(button, state.colors)
+}
+byId('canvasDuplicate').onclick = () => command('duplicate')
+byId('canvasFront').onclick = () => command('front')
+
+const canvasTooltip = byId('canvasTooltip')
+let hoveredTool
+for (const toolbar of [floating,inlineToolbar]) {
+  toolbar.addEventListener('pointerover', event => {
+    hoveredTool = event.target.closest('[data-tooltip]')
+    refresh()
+  })
+  toolbar.addEventListener('pointerout', () => {
+    hoveredTool = null
+    refresh()
+  })
+  toolbar.addEventListener('focusin', refresh)
+  toolbar.addEventListener('focusout', refresh)
+}
+function positionCanvasTooltip() {
+  const focused = document.activeElement
+  const source = focused?.matches('main [data-tooltip]:focus-visible') ? focused : hoveredTool
+  const anchor = source?.getBoundingClientRect()
+  canvasTooltip.hidden = !anchor?.width || source.disabled || !!colorSource
+  if (canvasTooltip.hidden) return
+  canvasTooltip.textContent = source.dataset.tooltip
+  const area = canvas.getBoundingClientRect()
+  const toolbar = source.closest('[role=toolbar]').getBoundingClientRect()
+  const w = canvasTooltip.offsetWidth, h = canvasTooltip.offsetHeight
+  const above = toolbar.top-area.top-h-4
+  const left = anchor.left-area.left+(anchor.width-w)/2
+  canvasTooltip.style.left = Math.max(4,Math.min(visibleCanvasWidth()-w-4,left))+'px'
+  canvasTooltip.style.top = Math.max(4,Math.min(height-h-4,above>=4 ? above : toolbar.bottom-area.top+4))+'px'
+}
 
 function contextOpen() {
   return contextMenu.matches(':popover-open')
@@ -308,6 +357,7 @@ function moveTextInput(direct) {
   if (direct) {
     input.removeAttribute('aria-describedby')
     input.removeAttribute('aria-keyshortcuts')
+    showStyle()
   } else {
     canvas.classList.remove('text-select')
     for (const property of ['left','top','font-size']) input.style.removeProperty(property)
@@ -525,6 +575,12 @@ window.addEventListener('keydown', e => {
   if (e.defaultPrevented || composing || e.isComposing || e.keyCode === 229 || dialog.open ||
       byId('downloadConfirmation').open || byId('storageDialog').open || document.querySelector(':popover-open') || e.target.isContentEditable ||
       e.target.closest?.('input, select, textarea, [role="textbox"]')) return
+  if (inlineToolbar.contains(e.target)) return
+  if (e.target === canvas && e.altKey && e.key === 'F10' && !floating.hidden) {
+    e.preventDefault()
+    floating.querySelector('button:not([hidden])').focus({preventScroll:true})
+    return
+  }
   if (e.target === canvas && !motion && !gesture && !drag &&
       (e.key === 'ContextMenu' || e.key === 'F10' && e.shiftKey)) {
     e.preventDefault()
@@ -534,7 +590,6 @@ window.addEventListener('keydown', e => {
   }
   if (e.key === 'Escape') {
     if (drag) return endDrag(true)
-    if (inlineEditor.contains(e.target)) return cancelText()
     cancelTool()
     focusMode(false)
     return

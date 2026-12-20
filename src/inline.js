@@ -23,14 +23,16 @@ function prepareInlineText(sceneItems) {
     layout.lines.findLast(line => line.stops[0].offset <= focus)
   const stop = row.stops.findLast(stop => stop.offset <= focus) || row.stops[0]
   const first = layout.lines[0], last = layout.lines.at(-1)
+  const active = document.activeElement
   return {item,layout,row,stop,start,end,direct,
-    focused:direct && document.activeElement===input,
+    focused:direct && active===input,
+    toolbarFocused:direct && (inlineToolbar.contains(active) || colorSource===inlineColor && colorPalette.contains(active)),
     overflow:direct && !layout.label && (first.y<item.y || last.y+last.h>item.y+item.h)}
 }
 
 function drawTextSelection(c,line,editing) {
-  if (!editing.focused) return
   const {start,end,row,stop} = editing
+  if (!editing.focused && !(editing.toolbarFocused && start < end)) return
   const lineStart = line.stops[0], lineEnd = line.stops.at(-1)
   if (start < end && end > lineStart.offset &&
       (start < lineEnd.offset || line.breakAfter && start === lineEnd.offset)) {
@@ -65,7 +67,7 @@ function screenTextPoint(item,x,y) {
 }
 
 function keepTextCaretVisible(editing) {
-  if (!revealTextCaret || !editing?.focused) return
+  if (!revealTextCaret || !(editing?.focused || editing?.toolbarFocused)) return
   revealTextCaret = false
   const {item,row,stop} = editing, x = row.x+stop.x
   const point = screenTextPoint(item,x,row.y+row.h/2)
@@ -87,24 +89,42 @@ function positionInlineEditor() {
   if (!inlineText?.direct) return
   const {item,row,stop} = inlineText
   const anchor = screenTextPoint(item,row.x+stop.x,row.y+row.h/2)
-  const visible = visibleCanvasWidth(), margin = 4
+  const visible = visibleCanvasWidth()
   const size = Math.max(12,Math.min(32,row.h*camera.view.zoom))
   input.style.left = Math.max(0,Math.min(visible-2,anchor.x))+'px'
   input.style.top = Math.max(0,Math.min(height-size,anchor.y-size/2))+'px'
   input.style.fontSize = size+'px'
-  const actions = inlineEditor.querySelector('.text-actions')
-  const bounds = box(item)
-  const top = height/2+(bounds.y-camera.view.y)*camera.view.zoom
-  const bottom = top+bounds.h*camera.view.zoom
-  const above = top-actions.offsetHeight-8
-  const below = bottom+8
-  const caretGap = Math.min(row.h*camera.view.zoom/2,40)+8
-  const near = anchor.y+caretGap+actions.offsetHeight<=height ? anchor.y+caretGap : anchor.y-caretGap-actions.offsetHeight
-  const y = above>=margin && above<height-actions.offsetHeight ? above :
-    below>=margin && below+actions.offsetHeight<=height ? below : near
-  const middle = width/2+(bounds.x+bounds.w/2-camera.view.x)*camera.view.zoom
-  actions.style.left = Math.max(margin,Math.min(visible-actions.offsetWidth-margin,middle-actions.offsetWidth/2))+'px'
-  actions.style.top = Math.max(margin,Math.min(height-actions.offsetHeight-margin,y))+'px'
+  const x = row.x + stop.x
+  const a = screenTextPoint(item,x,row.y), b = screenTextPoint(item,x,row.y+row.h)
+  const caret = {left:Math.min(a.x,b.x),right:Math.max(a.x,b.x),
+    top:Math.min(a.y,b.y),bottom:Math.max(a.y,b.y)}
+  placeCanvasToolbar(inlineToolbar, box(item), visible, caret)
+}
+
+function placeCanvasToolbar(toolbar, bounds, visible, caret) {
+  const margin = 4, gap = 10
+  const {x,y,zoom} = camera.view
+  const left = width/2+(bounds.x-x)*zoom, right = left+bounds.w*zoom
+  const top = height/2+(bounds.y-y)*zoom, bottom = top+bounds.h*zoom
+  toolbar.style.maxWidth = Math.max(0,visible-2*margin)+'px'
+  const w = toolbar.offsetWidth, h = toolbar.offsetHeight
+  const maxX = Math.max(margin,visible-w-margin), maxY = Math.max(margin,height-h-margin)
+  const clampX = x => Math.max(margin,Math.min(maxX,x))
+  const clampY = y => Math.max(margin,Math.min(maxY,y))
+  const center = clampX((left+right-w)/2), middle = clampY((top+bottom-h)/2)
+  const above = Math.min(top,caret?.top ?? top)-h-gap
+  const below = Math.max(bottom+20,caret?.bottom ?? bottom)+gap
+  const before = Math.min(left,caret?.left ?? left)-w-gap
+  const after = Math.max(right,caret?.right ?? right)+gap
+  const choices = [[center,above],[center,below],[before,middle],[after,middle]]
+  const position = choices.find(([x,y]) => x>=margin && x<=maxX && y>=margin && y<=maxY)
+  const avoid = caret || {left:(left+right)/2,right:(left+right)/2,top,bottom:bottom+20}
+  const fallback = [[center,margin],[center,maxY],[margin,middle],[maxX,middle]]
+  const clearance = ([x,y]) => Math.max(avoid.left-x-w,x-avoid.right,avoid.top-y-h,y-avoid.bottom)
+  const [px,py] = position || fallback.reduce((best,next) => clearance(next)>clearance(best) ? next : best)
+  toolbar.style.left = px+'px'
+  toolbar.style.top = py+'px'
+  toolbar.dataset.paletteSide = py+h/2 < (avoid.top+avoid.bottom)/2 ? 'above' : 'below'
 }
 
 function textPoint(e,editing) {

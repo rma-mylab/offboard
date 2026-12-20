@@ -620,6 +620,7 @@ function showEditing() {
   }
   panelTextEditor.hidden=!memo||!inlineEditor.hidden
   byId('applyInlineText').disabled=byId('rich').disabled=input.disabled=byId('draw').disabled=!memo||fullyLocked(memo)
+  inlineColor.disabled = inlineBold.disabled = inlineSize.disabled = input.disabled
   showTextDraftStatus(memo)
 }
 function showTextDraftStatus(memo) {

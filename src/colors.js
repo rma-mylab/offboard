@@ -5,6 +5,7 @@ const recentColors = []
 const basicColors = ['#172554', '#2563eb', '#059669', '#f59e0b', '#dc2626', '#ffffff']
 let colorSource
 let applyPaletteColor
+let colorToolbar
 
 function commonColor(colors) {
   const color = colors[0]?.toLowerCase()
@@ -14,7 +15,7 @@ function commonColor(colors) {
 function showColor(button, colors) {
   const color = commonColor(colors)
   button.style.setProperty('--swatch', color || '')
-  const name = button.textContent
+  const name = button.dataset.tooltip || button.textContent
   button.setAttribute('aria-label', name + ' ' + (color || (colors.length ? '複数の色' : '')))
 }
 
@@ -37,7 +38,7 @@ function closeColorPalette() {
   source?.focus({ preventScroll: true })
 }
 
-function bindColor(button, context, apply) {
+function bindColor(button, context, apply, toolbar) {
   button.classList.add('color-trigger')
   button.setAttribute('aria-haspopup', 'dialog')
   button.setAttribute('aria-controls', colorPalette.id)
@@ -48,9 +49,10 @@ function bindColor(button, context, apply) {
     if (!state) return
     if (colorSource) colorPalette.hidePopover()
     colorSource = button
+    colorToolbar = toolbar
     button.setAttribute('aria-expanded', 'true')
     const current = commonColor(state.colors)
-    colorTitle.textContent = button.textContent
+    colorTitle.textContent = button.dataset.tooltip || button.textContent
     byId('colorScope').textContent = state.scope
     const preview = byId('colorCurrent')
     preview.textContent = '現在の色 ' + (current || '複数の色')
@@ -70,23 +72,39 @@ function bindColor(button, context, apply) {
       if (recentColors.length > 6) recentColors.pop()
     }
     colorPalette.showPopover({ source: button })
-    const anchor = button.getBoundingClientRect()
-    const { width, height } = colorPalette.getBoundingClientRect()
-    const x = Math.max(8, Math.min(anchor.right - width, innerWidth - width - 8))
-    const below = anchor.bottom + 6
-    const above = anchor.top - height - 6
-    const y = below + height <= innerHeight - 8 ? below : Math.max(8, above)
-    colorPalette.style.left = x + 'px'
-    colorPalette.style.top = Math.max(8, Math.min(y, innerHeight - height - 8)) + 'px'
+    positionColorPalette()
     colorPalette.scrollTop = 0
     colorTitle.focus({ preventScroll: true })
   }
 }
 
+function positionColorPalette() {
+  if (!colorSource) return
+  if (!colorSource.getClientRects().length || colorSource.disabled) return colorPalette.hidePopover()
+  const anchor = (colorToolbar || colorSource).getBoundingClientRect()
+  const below = anchor.bottom + 6, above = anchor.top - 6
+  const spaceBelow = innerHeight - 8 - below, spaceAbove = above - 8
+  let openBelow
+  if (colorToolbar) {
+    openBelow = colorToolbar.dataset.paletteSide === 'below'
+    const available = openBelow ? spaceBelow : spaceAbove, other = openBelow ? spaceAbove : spaceBelow
+    if (available < Math.min(120, other)) openBelow = !openBelow
+    colorPalette.style.maxHeight = Math.max(0, openBelow ? spaceBelow : spaceAbove) + 'px'
+  } else {
+    colorPalette.style.removeProperty('max-height')
+    openBelow = colorPalette.offsetHeight <= spaceBelow
+  }
+  const { width, height } = colorPalette.getBoundingClientRect()
+  const y = openBelow ? below : above - height
+  colorPalette.style.left = Math.max(8, Math.min(anchor.right - width, innerWidth - width - 8)) + 'px'
+  colorPalette.style.top = Math.max(8, Math.min(y, innerHeight - height - 8)) + 'px'
+}
+
 colorPalette.addEventListener('beforetoggle', event => {
   if (event.newState !== 'closed') return
   colorSource?.setAttribute('aria-expanded', 'false')
-  colorSource = undefined
+  colorSource = colorToolbar = undefined
+  refresh()
 })
 colorPalette.onkeydown = event => {
   if (event.key !== 'Escape' || event.isComposing) return
