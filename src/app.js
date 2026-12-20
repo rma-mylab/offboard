@@ -14,6 +14,7 @@ const notes = board.create('area', { z: 1, x: 1300, y: 400, w: 600, h: 400, text
 const card = board.create('card', { z: 2, x: -180, y: -54, w: 360, h: 108, text: '', areaId: home.id })
 board.load([home, notes, card])
 let items = board.snapshot()
+let panelTextActive = false
 const camera = new Camera()
 const selected = new Set()
 const byId = id => document.getElementById(id)
@@ -228,13 +229,13 @@ function commit() {
   const memo=board.get(input.dataset.id)
   if(!memo||fullyLocked(memo)||motion||gesture||drag) return
   if(composing) return
-  const direct = !inlineEditor.hidden
   inlineDraftId = undefined
-  if (direct) moveTextInput(false)
+  moveTextInput(false)
+  panelTextActive = false
   if (draftEdited) applyText(memo)
   syncBoard({ textApplied: true })
   if (['T','S'].includes(tool)) completeTool()
-  if(direct||memo.type==='sticky') canvas.focus({ preventScroll: true })
+  canvas.focus({ preventScroll: true })
   if (body.classList.contains('focus')) {
     canvas.focus()
     body.classList.remove('peek')
@@ -248,6 +249,11 @@ input.addEventListener('keydown', event => {
   if (event.isComposing || composing || event.keyCode === 229) return
   if (textHistoryKey(event)) return
   moveInlineCaret(event)
+  if (event.key === 'F10' && event.altKey && inlineEditor.hidden) {
+    event.preventDefault()
+    byId('draw').focus()
+    return
+  }
   if (event.key === 'Enter' && event.ctrlKey && event.shiftKey && inlineEditor.hidden) {
     event.preventDefault()
     const color = byId('rich-color')
@@ -271,11 +277,11 @@ input.addEventListener('keydown', event => {
 })
 function cancelText() {
   if (composing) return
-  const direct = !inlineEditor.hidden
   inlineDraftId = undefined
   moveTextInput(false)
+  panelTextActive = false
   loadText(board.get(input.dataset.id))
-  if (!direct || tool === 'T' || tool === 'S') cancelTool()
+  if (['T','S'].includes(tool)) chooseTool('V')
   canvas.focus({ preventScroll: true })
   body.classList.remove('peek')
   refresh()
@@ -283,5 +289,6 @@ function cancelText() {
 document.querySelector('#draw').onclick = commit
 byId('applyInlineText').onclick = commit
 byId('cancelInlineText').onclick = cancelText
+byId('discardTextDraft').onclick = cancelText
 const dialog = document.querySelector('dialog')
 document.querySelector('#close').onclick = () => dialog.close()
