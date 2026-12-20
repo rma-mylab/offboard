@@ -159,9 +159,10 @@ for (const action of ['undo', 'redo']) {
   }
 }
 
-function hitAt(e, includeLabels=false) {
+function hitAt(e, includeLabels=false, draftItem) {
   const p = worldAt(camera.view, e.offsetX - width / 2, e.offsetY - height / 2)
-  return paintOrder(items).findLast(i => {
+  return paintOrder(items).findLast(original => {
+    const i = original.id===draftItem?.id ? draftItem : original
     if(i.type==='group') return false
     const q=turn(i,p,-1)
     if(includeLabels && linear(i.kind) && i.text && i.rich && textLabelHit(textLayout(ctx,i),q)) return true

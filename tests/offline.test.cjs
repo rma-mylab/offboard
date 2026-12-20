@@ -410,6 +410,12 @@ for (const channel of ['chrome', 'msedge']) {
       await page.reload()
       await t.test('表示位置での範囲選択・部分書式・IME・ロック', () => inlineTextAcceptance(page, context))
       await page.reload()
+      await t.test('カードの枠外にある行とキャレットの描画', () => inlineOverflowTest(page))
+      await page.reload()
+      await t.test('編集中に伸びた付箋でのクリックと範囲選択', () => inlineStickyGrowthTest(page))
+      await page.reload()
+      await t.test('カーニングを含む文字列の行末と選択範囲', () => inlineKerningTest(page))
+      await page.reload()
       await t.test('PNGの6範囲・寸法・ZIPと印刷・PDF', () => outputAcceptance(page, channel))
       await page.reload()
       await t.test('プレゼンテーションの順序・フィット・編集保護', () => presentationAcceptance(page))
@@ -1744,6 +1750,112 @@ async function inlineTextAcceptance(page, context) {
   } finally {
     await page.setViewportSize(viewport)
   }
+}
+
+async function inlineOverflowTest(page) {
+  const input = page.locator('#boardTextInput')
+  await page.locator('#closePanel').click()
+  await page.locator('main > canvas').dblclick()
+  const text = Array.from({length:80},(_,i)=>'行 '+i).join('\n')
+  await input.fill(text)
+  await input.press('Control+End')
+  await page.waitForFunction(()=>frame===null && inlineText?.stop.offset===input.value.length)
+
+  const result = await page.evaluate(()=>{
+    const {item,row,stop} = inlineText
+    const top = camera.view.y-height/2/camera.view.zoom
+    const caret = screenTextPoint(item,row.x+stop.x,row.y+row.h/4)
+    const density = Math.min(2,devicePixelRatio)
+    const pixels = ctx.getImageData(Math.floor(caret.x*density)-1,Math.floor(caret.y*density),3,1).data
+    return {
+      cardOffscreen:item.y+item.h < top-2/camera.view.zoom,
+      caretOnscreen:caret.x>0 && caret.x<width && caret.y>0 && caret.y<height,
+      caretPainted:[pixels[0],pixels[4],pixels[8]].some(red=>red<100)
+    }
+  })
+  assert.deepEqual(result,{cardOffscreen:true,caretOnscreen:true,caretPainted:true})
+  await page.keyboard.insertText('追記')
+  assert.equal(await input.inputValue(),text+'追記')
+  await input.press('Escape')
+}
+
+async function inlineStickyGrowthTest(page) {
+  const input = page.locator('#boardTextInput')
+  await page.locator('#closePanel').click()
+  await page.waitForFunction(()=>width===canvas.getBoundingClientRect().width)
+  const openingPoint = await page.evaluate(()=>{
+    const item = board.create('sticky',{z:3,x:-100,y:-100,w:200,h:90,paper:'#fff2ad',text:'付箋',
+      rich:{base:initialStyle,box:{...initialBox,vertical:'top'},runs:[]}})
+    commitScene({add:[item]})
+    syncBoard()
+    const {x,y} = screenTextPoint(item,0,-55), rect = canvas.getBoundingClientRect()
+    return {x:x+rect.left,y:y+rect.top}
+  })
+  await page.mouse.dblclick(openingPoint.x,openingPoint.y)
+  const draft = '最初の行\n2行目\n3行目\n4行目\n5行目\n6行目\n最後の行'
+  await input.fill(draft)
+  await page.waitForFunction(()=>frame===null && inlineText?.layout.lines.length===7)
+  const target = await page.evaluate(()=>{
+    const {item,layout} = inlineText
+    const row = layout.lines.at(-1)
+    const rect = canvas.getBoundingClientRect()
+    const points = row.stops.slice(0,3).map(stop=>{
+      const {x,y} = screenTextPoint(item,row.x+stop.x,row.y+row.h/2)
+      return {x:x+rect.left,y:y+rect.top}
+    })
+    return {points,inGrownArea:row.y>item.y+board.get(item.id).h}
+  })
+  assert.ok(target.inGrownArea)
+  const [start,inside,end] = target.points
+  const offset = draft.lastIndexOf('最後')
+  const range = () => input.evaluate(el=>[el.selectionStart,el.selectionEnd,document.activeElement===el])
+  await page.mouse.click(inside.x,inside.y)
+  assert.deepEqual(await range(),[offset+1,offset+1,true])
+  await page.mouse.move(start.x,start.y)
+  await page.mouse.down()
+  await page.mouse.move(end.x,end.y,{steps:4})
+  await page.mouse.up()
+  assert.deepEqual(await range(),[offset,offset+2,true])
+  await page.keyboard.insertText('追加')
+  assert.equal(await input.inputValue(),draft.replace('最後','追加'))
+  await input.press('Escape')
+}
+
+async function inlineKerningTest(page) {
+  const input = page.locator('#boardTextInput')
+  await page.locator('#closePanel').click()
+  await page.waitForFunction(()=>width===canvas.getBoundingClientRect().width)
+  const text = 'AV'.repeat(12)
+  const {start,end} = await page.evaluate(text=>{
+    const base = {...initialStyle,font:'Arial',size:32}
+    const item = {...board.get(card.id),w:720,x:-360,text,rich:{
+      base,box:initialBox,runs:[{start:0,end:text.length,style:base}]
+    }}
+    commitScene({update:[item]})
+    syncBoard()
+    const rect = canvas.getBoundingClientRect(), middle = centerOf(item)
+    ctx.save()
+    ctx.font = '32px Arial'
+    const width = ctx.measureText(text).width
+    const prefixWidth = ctx.measureText(text.slice(0,-2)).width
+    ctx.restore()
+    const point = advance=>{
+      const {x,y} = screenTextPoint(item,middle.x-width/2+advance,middle.y)
+      return {x:x+rect.left,y:y+rect.top}
+    }
+    return {start:point(prefixWidth),end:point(width)}
+  },text)
+  await page.mouse.dblclick(end.x,end.y)
+  const range = () => input.evaluate(el=>[el.selectionStart,el.selectionEnd])
+  assert.deepEqual(await range(),[text.length,text.length])
+  await page.mouse.move(start.x,start.y)
+  await page.mouse.down()
+  await page.mouse.move(end.x,end.y,{steps:4})
+  await page.mouse.up()
+  assert.deepEqual(await range(),[text.length-2,text.length])
+  await page.keyboard.insertText('XY')
+  await input.press('Enter')
+  assert.equal(await page.evaluate(()=>board.get(card.id).text),text.slice(0,-2)+'XY')
 }
 
 async function toolKeys(page) {

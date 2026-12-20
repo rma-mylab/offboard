@@ -139,7 +139,7 @@ function textLabelHit(layout,p) {
 function overInlineText(e,editing = inlineText) {
   if (!editing?.direct || input.disabled) return false
   const p = textPoint(e,editing), item = editing.item
-  const hit = hitAt(e)
+  const hit = hitAt(e,false,item)
   const inLabel = (editing.layout.label || editing.overflow) && textLabelHit(editing.layout,p)
   return hit?.id===item.id || inLabel
 }

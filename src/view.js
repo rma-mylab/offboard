@@ -111,7 +111,7 @@ function paint(ctx, items, view, width, height, {
       continue
     }
     const rect = type === 'image' ? box(item) : item
-    if ((!item.angle || type === 'image') && (rect.x + rect.w < left - margin || rect.x > right + margin ||
+    if (!editing?.overflow && (!item.angle || type === 'image') && (rect.x + rect.w < left - margin || rect.x > right + margin ||
         rect.y + rect.h < top - margin || rect.y > bottom + margin)) continue
     ctx.save()
     if(item.angle) rotateCanvas(ctx,item)

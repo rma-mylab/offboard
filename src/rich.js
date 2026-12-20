@@ -269,10 +269,11 @@ function textLayout(c,i,editableStyles,legacy=false) {
     number=first.list==='number'?number+1:0
     const prefix=number?number+'. ':first.list==='dot'?'• ':''
     const indent=first.indent*first.size
-    let line
+    let line, wrapWidth
     function nextLine(start) {
       line={glyphs:[],w:indent,h:first.size*first.spacing}
       if(editableStyles) line.stops=[{offset:start,x:indent}]
+      wrapWidth=indent
       lines.push(line)
     }
     nextLine(offset)
@@ -283,17 +284,20 @@ function textLayout(c,i,editableStyles,legacy=false) {
       const font=legacy?'600 21px system-ui':(s.italic?'italic ':'')+(s.bold?'bold ':'')+s.size+'px '+s.font
       c.font=font
       const w=c.measureText(segment).width
-      if(!legacy&&line.glyphs.length&&line.w+w>width-padding*2) nextLine(start)
-      const prev=line.glyphs.at(-1)
-      if(prev&&prev.s===s) {
-        prev.segment+=segment
-        prev.w+=w
-      } else line.glyphs.push({segment,font,s,w,x:line.w})
-      line.w+=w
+      if(!legacy&&line.glyphs.length&&wrapWidth+w>width-padding*2) nextLine(start)
+      let run=line.glyphs.at(-1)
+      if(run?.s!==s) {
+        run={segment:'',font,s}
+        if(line.stops) run.stops=[]
+        line.glyphs.push(run)
+      }
+      run.segment+=segment
+      wrapWidth+=w
       line.h=Math.max(line.h,s.size*first.spacing)
       if(line.stops) {
-        if(generated) line.stops[0].x=line.w
-        else line.stops.push({offset:start+segment.length,x:line.w})
+        const stop=generated?line.stops[0]:{offset:start+segment.length}
+        if(!generated) line.stops.push(stop)
+        run.stops.push({stop,length:run.segment.length})
       }
     }
     line.breakAfter=offset+paragraph.length<i.text.length
@@ -303,13 +307,21 @@ function textLayout(c,i,editableStyles,legacy=false) {
   let y=label?center.y-total/2:vertical==='top'?i.y+padding:
     vertical==='bottom'?i.y+i.h-padding-total:center.y-total/2
   for(const line of lines) {
-    if(legacy && line.glyphs.length) {
-      c.font=line.glyphs[0].font
-      const measured=c.measureText(line.glyphs[0].segment).width
-      line.scale=Math.min(1,Math.max(1,i.w-32)/measured)
-      const scale=line.w ? measured*line.scale/line.w : 1
-      for(const stop of line.stops) stop.x*=scale
-      line.w=measured*line.scale
+    // 折り返しは既存の幅を使い、行内は描画する書式のまとまりごとに測る。
+    for(const run of line.glyphs) {
+      c.font=run.font
+      run.x=line.w
+      run.w=c.measureText(run.segment).width
+      for(const {stop,length} of run.stops||[]) {
+        const advance=length===run.segment.length?run.w:c.measureText(run.segment.slice(0,length)).width
+        stop.x=run.x+advance
+      }
+      line.w+=run.w
+    }
+    if(legacy&&line.w) {
+      line.scale=Math.min(1,Math.max(1,i.w-32)/line.w)
+      for(const stop of line.stops) stop.x*=line.scale
+      line.w*=line.scale
     }
     line.x=align==='left'?center.x-width/2+padding:
       align==='right'?center.x+width/2-padding-line.w:center.x-line.w/2
