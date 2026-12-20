@@ -63,6 +63,7 @@ nav select { padding: 0 6px }
 #status { color: var(--muted); overflow: hidden; text-overflow: ellipsis }
 nav:has(#status.wrap-status) { flex-wrap: wrap }
 #status.wrap-status { white-space: normal; overflow-wrap: anywhere }
+#storageWarning { min-width: 0; white-space: normal; overflow-wrap: anywhere }
 .saving { flex: none; font-size: 13px; color: var(--muted); margin-left: auto; padding-left: 10px }
 .zoom { margin-left: 12px; gap: 2px; border: 1px solid var(--line); border-radius: 10px; padding: 3px; box-shadow: 0 4px 12px rgba(16,24,40,.10) }
 .zoom button { height: 28px }

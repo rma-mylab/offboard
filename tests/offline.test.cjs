@@ -3599,17 +3599,21 @@ async function manualSaveTest(browser, url) {
     }
     const waitState = value => page.waitForFunction(value => !ofbdBusy && byId('saveState').textContent === value, value)
     const confirm = page.locator('#downloadConfirmation')
+    const checkStateLayoutAt = async (value, width) => {
+      await page.setViewportSize({ width, height: 800 })
+      await waitState(value)
+      const badge = await page.locator('#saveState').boundingBox()
+      const file = await page.locator('#file').boundingBox()
+      const zoom = await page.locator('.zoom').boundingBox()
+      const fits = box => box && box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= 800
+      assert.ok(fits(badge), `${width}px: ${value} が画面内に表示される`)
+      assert.ok(fits(zoom), `${width}px: ズーム操作が画面内に収まる`)
+      assert.ok(file.y + file.height <= badge.y && badge.x + badge.width <= zoom.x,
+        `${width}px: ${value} がファイル・ズーム操作と重ならない`)
+    }
     const checkStateLayout = async value => {
       for (const width of [1440, 1024, 1060, 1061, 1024]) {
-        await page.setViewportSize({ width, height: 800 })
-        await waitState(value)
-        const badge = await page.locator('#saveState').boundingBox()
-        assert.ok(badge && badge.x >= 0 && badge.x + badge.width <= width && badge.y + badge.height <= 800,
-          `${width}px: ${value} が画面内に表示される`)
-        const file = await page.locator('#file').boundingBox()
-        const zoom = await page.locator('.zoom').boundingBox()
-        assert.ok(file.y + file.height <= badge.y && badge.x + badge.width <= zoom.x,
-          `${width}px: ${value} がファイル・ズーム操作と重ならない`)
+        await checkStateLayoutAt(value, width)
       }
       await page.setViewportSize({ width: 1280, height: 720 })
     }
@@ -3725,6 +3729,19 @@ async function manualSaveTest(browser, url) {
     await waitState('保存済み')
     assert.equal(await page.evaluate(() => saveVerify.openedWrite instanceof Blob), true)
     assert.equal(await get('pickers'), 2)
+
+    await edit('保存後の編集')
+    await page.click('#palette [data-key=E]')
+    for (const [width, warning] of [
+      [1024, '自動復旧用に保存できませんでした。'],
+      [800, '復旧データまたはバックアップを更新できませんでした。']
+    ]) {
+      await page.evaluate(message => warnStorage(message, new DOMException('', 'QuotaExceededError')), warning)
+      await checkStateLayoutAt('未保存', width)
+      assert.ok(await page.locator('#storageWarning').evaluate(el =>
+        el.clientWidth > 0 && el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight),
+        `${width}px: 容量不足の警告が欠けずに表示される`)
+    }
   } finally {
     await context.close()
   }
