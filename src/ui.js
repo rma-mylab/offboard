@@ -149,7 +149,8 @@ function syncBoard({ textApplied = false } = {}) {
   const ids=new Set(items.map(i=>i.id))
   for(const id of selected) if(!ids.has(id)) selected.delete(id)
   const memo = board.get(input.dataset.id)
-  if (textApplied || !writableText(memo) || !draftEdited && !textEditingActive()) loadText(memo)
+  if (textApplied || !writableText(memo) ||
+      !draftEdited && !composing && (!textEditingActive() || textSource(memo) !== loadedTextSource)) loadText(memo)
   canvas.setAttribute('aria-label', memo?.text || '最初のメモ')
   cancelAnimationFrame(frame)
   render()
@@ -360,6 +361,12 @@ function keyboardContextPoint() {
 
 function textEditingActive() {
   return !inlineEditor.hidden || panelTextActive
+}
+
+function endTextEditing() {
+  inlineDraftId = undefined
+  moveTextInput(false)
+  panelTextActive = false
 }
 
 function moveTextInput(direct) {
@@ -611,6 +618,10 @@ window.addEventListener('keydown', e => {
   }
   if (e.key === 'Escape') {
     if (drag) return endDrag(true)
+    if (e.target === canvas && textEditingActive()) {
+      e.preventDefault()
+      return cancelText()
+    }
     cancelTool()
     focusMode(false)
     return

@@ -621,10 +621,8 @@ function showEditing(target) {
     panel.hidden=!shown.size
   }
   const current=board.get(input.dataset.id)
-  if(!writableText(current)) {
-    moveTextInput(false)
-    panelTextActive=false
-  }
+  if(!writableText(current) ||
+    !inlineEditor.hidden&&!draftEdited&&!composing&&!selected.has(current.id)) endTextEditing()
   const active=textEditingActive()
   const keepTarget=(active||draftEdited)&&writableText(current)
   let memo=target||(keepTarget?current:null)

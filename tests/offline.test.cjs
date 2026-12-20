@@ -408,6 +408,8 @@ for (const channel of ['chrome', 'msedge']) {
       })
       await t.test('キャンバス上の文字編集と右ドラッグ', () => directEditingTest(page))
       await page.reload()
+      await t.test('編集中のボード履歴と選択解除', () => textEditingTransitionsTest(page))
+      await page.reload()
       await t.test('表示位置での範囲選択・部分書式・IME・ロック', () => inlineTextAcceptance(page, context))
       await page.reload()
       await t.test('右パネルを閉じた状態の選択・文字編集ツールバー', () => canvasToolbarAcceptance(page))
@@ -1510,6 +1512,54 @@ async function outputAcceptance(page, channel) {
   assert.equal(await page.locator('#printPages canvas').count(), 0)
   assert.equal(await page.evaluate(() => board.revision), revision)
   await page.locator('#closeOutput').click()
+}
+
+async function textEditingTransitionsTest(page) {
+  const canvas = page.locator('main > canvas')
+  const text = page.locator('#boardTextInput')
+  const inline = page.locator('#inlineEditor')
+  const operations = page.locator('#editing')
+  const saved = () => page.evaluate(() => board.get(card.id).text)
+  const range = () => text.evaluate(el => [el.selectionStart, el.selectionEnd, el.selectionDirection])
+  const leaveSelection = async () => {
+    await canvas.click({ position: { x: 4, y: 4 } })
+    await page.waitForFunction(() => !selected.size && frame === null)
+  }
+
+  for (const value of ['変更前', '変更後']) {
+    await text.fill(value)
+    await text.press('Enter')
+  }
+  await canvas.dblclick()
+  await page.locator('#showTextFormatting').click()
+  await page.locator('#undo').click()
+  assert.equal(await text.inputValue(), '変更前')
+  await page.locator('#redo').click()
+  assert.equal(await text.inputValue(), '変更後')
+  await page.locator('#undo').click()
+  await text.press('End')
+  await text.press('X')
+  await page.locator('#draw').click()
+  assert.equal(await saved(), '変更前X')
+
+  await canvas.dblclick()
+  await inline.waitFor()
+  await leaveSelection()
+  await inline.waitFor({ state: 'hidden' })
+  await operations.waitFor()
+
+  await canvas.dblclick()
+  await text.fill('変更中の草稿')
+  await text.evaluate(el => el.setSelectionRange(1, 3, 'backward'))
+  await leaveSelection()
+  assert.ok(await inline.isVisible())
+  assert.equal(await text.inputValue(), '変更中の草稿')
+  assert.deepEqual(await range(), [1, 3, 'backward'])
+  assert.ok(await canvas.evaluate(el => el === document.activeElement))
+  await page.keyboard.press('Escape')
+  await inline.waitFor({ state: 'hidden' })
+  await operations.waitFor()
+  assert.equal(await saved(), '変更前X')
 }
 
 async function directEditingTest(page) {

@@ -229,9 +229,7 @@ function commit() {
   const memo=board.get(input.dataset.id)
   if(!memo||fullyLocked(memo)||motion||gesture||drag) return
   if(composing) return
-  inlineDraftId = undefined
-  moveTextInput(false)
-  panelTextActive = false
+  endTextEditing()
   if (draftEdited) applyText(memo)
   syncBoard({ textApplied: true })
   if (['T','S'].includes(tool)) completeTool()
@@ -277,9 +275,7 @@ input.addEventListener('keydown', event => {
 })
 function cancelText() {
   if (composing) return
-  inlineDraftId = undefined
-  moveTextInput(false)
-  panelTextActive = false
+  endTextEditing()
   loadText(board.get(input.dataset.id))
   if (['T','S'].includes(tool)) chooseTool('V')
   canvas.focus({ preventScroll: true })
