@@ -614,6 +614,7 @@ function showEditing() {
   if(!inlineEditor.hidden && (input.dataset.id!==memo?.id || (!draftEdited&&!selected.has(memo?.id))))
     moveTextInput(false)
   if(input.dataset.id!==memo?.id) {
+    inlineDraftId=undefined
     input.dataset.id=memo?.id||''
     loadText(memo)
   }

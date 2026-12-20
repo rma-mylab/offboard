@@ -92,24 +92,26 @@ function paint(ctx, items, view, width, height, {
   ctx.textAlign = 'center'
   ctx.font = '600 21px system-ui'
   ctx.lineWidth = margin
-  for (const item of items) {
+  for (const original of items) {
+    const editing = editingText?.item.id === original.id ? editingText : null
+    const item = editing?.item || original
     const { id, type, x, y, w, h, text, ink } = item
-    const showText = !simplify && (!editingText || id !== editingText)
+    const showText = editing || !simplify
     if (type === 'group') continue
     if (item.kind) {
       const hot = hover && item.kind === 'P' && !item.locked && !item.lock &&
         cut(item.points, turn(item,hover,-1), radiusWorld() + item.format.weight / 2)
       drawShape(ctx, item, zoom, !output && selected?.has(id), hot && turn(item,hover,-1))
-      if(text&&showText) {
+      if(showText&&(text||editing)) {
         ctx.save()
         rotateCanvas(ctx,item)
-        layoutText(ctx,item,true)
+        layoutText(ctx,item,true,editing)
         ctx.restore()
       }
       continue
     }
     const rect = type === 'image' ? box(item) : item
-    if ((!item.angle || type === 'image') && (rect.x + rect.w < left - margin || rect.x > right + margin ||
+    if (!editing?.overflow && (!item.angle || type === 'image') && (rect.x + rect.w < left - margin || rect.x > right + margin ||
         rect.y + rect.h < top - margin || rect.y > bottom + margin)) continue
     ctx.save()
     if(item.angle) rotateCanvas(ctx,item)
@@ -133,7 +135,7 @@ function paint(ctx, items, view, width, height, {
       ctx.strokeRect(x, y, w, h)
     }
     if(showText&&(!area||areaHeadings)) {
-      if(item.rich&&text) layoutText(ctx,item,true)
+      if(editing||item.rich&&text) layoutText(ctx,item,true,editing)
       else if(text||type==='card') {
         ctx.fillStyle = ink || '#1e40af'
         ctx.fillText(text || '最初のメモ', x + w / 2, y + (area ? 26 : h / 2), Math.max(1,w - 32))
