@@ -264,7 +264,7 @@ function openOutput(mode) {
       byId('downloadConfirmation').open || drag || motion || gesture || ofbdBusy || importingImages) return
   if (mode === 'png' && draftEdited) {
     byId('outputs').hidePopover()
-    return announce('先に編集中の文字・書式を反映してください')
+    return announce('先に編集中の文字・書式を反映してください', { wrap: true })
   }
   if (!outputDialog.open) {
     outputFocus = document.activeElement

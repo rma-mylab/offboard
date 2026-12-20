@@ -42,8 +42,10 @@ window.addEventListener('resize', () => {
 byId('minus').onclick = () => navigate(zoomAt(camera.view, 0, 0, 1 / 1.2))
 byId('plus').onclick = () => navigate(zoomAt(camera.view, 0, 0, 1.2))
 
-function announce(message) {
-  if (!blocked) statusLine.textContent = message
+function announce(message, { wrap = false } = {}) {
+  if (blocked) return
+  statusLine.classList.toggle('wrap-status', wrap)
+  statusLine.textContent = message
 }
 
 for (const [key, [name, path]] of tools) {

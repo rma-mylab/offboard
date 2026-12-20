@@ -296,7 +296,7 @@ for (const channel of ['chrome', 'msedge']) {
     const browser = await chromium.launch({ channel, headless: true })
     try {
       t.diagnostic(browser.version())
-      const context = await browser.newContext({ offline: true, acceptDownloads: true })
+      const context = await browser.newContext({ offline: true, acceptDownloads: true, viewport: { width: 721, height: 760 } })
       const page = await context.newPage()
       page.setDefaultTimeout(5000)
       await page.goto(url)
@@ -306,17 +306,19 @@ for (const channel of ['chrome', 'msedge']) {
       const apply = page.locator('#applyInlineText')
       const dialog = page.locator('#outputDialog')
       const preview = page.locator('#outputPreview')
+      const status = page.getByRole('status').filter({ hasText: '先に編集中の文字・書式を反映してください' })
       const text = '出力確認'
       const openPng = async () => {
         await page.getByRole('button', { name: '出力', exact: true }).click()
         await page.getByRole('button', { name: 'PNG画像', exact: true }).click()
       }
-      const expectBlocked = async () => {
+      const expectBlocked = async (expectedText = text) => {
         await openPng()
-        const status = page.getByRole('status').filter({ hasText: '先に編集中の文字・書式を反映してください' })
-        await status.waitFor({ state: 'visible' })
+        await status.waitFor()
+        assert.ok(await status.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight))
         assert.equal(await dialog.isVisible(), false)
-        assert.equal(await editor.inputValue(), text)
+        assert.equal(await page.locator('#outputs').isVisible(), false)
+        assert.equal(await editor.inputValue(), expectedText)
         assert.ok(await apply.isVisible())
       }
       const exportPng = async () => {
@@ -346,9 +348,10 @@ for (const channel of ['chrome', 'msedge']) {
       assert.notEqual(withText.pixels, original.pixels)
       assert.notDeepEqual(withText.bytes, original.bytes)
 
+      await page.setViewportSize({ width: 768, height: 760 })
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
       await canvas.dblclick()
       await size.fill('34')
-      await size.press('Tab')
       await expectBlocked()
       assert.equal(await size.inputValue(), '34')
       await apply.click()
@@ -357,6 +360,14 @@ for (const channel of ['chrome', 'msedge']) {
       const withFormat = await exportPng()
       assert.notEqual(withFormat.pixels, withText.pixels)
       assert.notDeepEqual(withFormat.bytes, withText.bytes)
+
+      await page.setViewportSize({ width: 360, height: 640 })
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
+      await canvas.dblclick()
+      await editor.fill(text + 'の続き')
+      await expectBlocked(text + 'の続き')
+      await apply.click()
+      assert.equal(await page.evaluate(() => board.get(card.id).text), text + 'の続き')
     } finally {
       await browser.close()
     }
