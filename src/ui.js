@@ -153,7 +153,7 @@ function syncBoard({ textApplied = false } = {}) {
   const memo = board.get(input.dataset.id)
   if (textApplied || !writableText(memo) ||
       !draftEdited && !composing && (!textEditingActive() || textSource(memo) !== loadedTextSource)) loadText(memo)
-  canvas.setAttribute('aria-label', memo?.text || '最初のメモ')
+  canvas.setAttribute('aria-label', memo?.text || 'ボードの描画領域')
   cancelAnimationFrame(frame)
   render()
 }

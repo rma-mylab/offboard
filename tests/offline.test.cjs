@@ -5,6 +5,7 @@ const { execFileSync } = require('node:child_process')
 const { readFileSync, mkdtempSync, copyFileSync, unlinkSync, rmdirSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
+const { setTimeout: delay } = require('node:timers/promises')
 const { pathToFileURL } = require('node:url')
 const { chromium } = require('playwright-core')
 
@@ -29,6 +30,7 @@ async function recoveryStorageTest(browser, url) {
       await page.waitForFunction(() => recoveryReady)
     }
     await open()
+    await page.evaluate(() => openStarterBoard(true))
     const clock = ms => page.clock.runFor(ms)
     const edit = text => page.evaluate(text => {
       const entry = items.find(item => item.type === 'card')
@@ -41,10 +43,20 @@ async function recoveryStorageTest(browser, url) {
         values.map(({ file, ...value }) => value))), store)
     const versions = () => rows('recovery').then(values => values.map(value => value.version))
     const version = () => page.evaluate(() => manualSaveVersion())
-    const waitVersion = expected => page.waitForFunction(async expected => {
-      const record = await storageTransaction(['recovery'], 'readonly', store => storageResult(store.get(saveDocumentId)))
-      return record?.version === expected
-    }, expected)
+    const waitVersion = async expected => {
+      // waitForFunction treats a Promise as truthy before the storage read completes.
+      const deadline = Date.now() + 5000
+      let actual
+      do {
+        actual = await page.evaluate(async () => {
+          const record = await storageTransaction(['recovery'], 'readonly', store => storageResult(store.get(saveDocumentId)))
+          return record?.version
+        })
+        if (actual === expected) return
+        await delay(20)
+      } while (Date.now() < deadline)
+      assert.equal(actual, expected)
+    }
     const settle = () => page.evaluate(async () => { await storageQueue })
     const settings = async () => {
       await page.click('#file')
@@ -290,7 +302,114 @@ async function openDisclosure(page, id) {
   if (!(await disclosure.evaluate(el => el.open))) await disclosure.locator('summary').click()
 }
 
+async function selectFileAction(page, id) {
+  await page.click('#file')
+  await page.click('#' + id)
+}
+
+async function openSampleFixture(page) {
+  // 既存の描画・編集試験が参照する初期のサンプル要素を記録する。
+  await selectFileAction(page, 'openSampleBoard')
+  await page.evaluate(() => {
+    const [home, notes, card] = items
+    Object.assign(window, { home, notes, card })
+  })
+}
+
+async function reloadSample(page) {
+  await page.reload()
+  await openSampleFixture(page)
+}
+
 for (const channel of ['chrome', 'msedge']) {
+  test(channel + ' 空の新規ボードとサンプルの切り替え', async () => {
+    const browser = await chromium.launch({ channel, headless: true })
+    try {
+      const page = await browser.newPage({ offline: true, acceptDownloads: true, viewport: { width: 1280, height: 780 } })
+      page.setDefaultTimeout(5000)
+      await page.goto(pathToFileURL(join(process.cwd(), 'dist/offboard.html')).href)
+      await page.waitForFunction(() => recoveryReady)
+      const areasShown = () => page.locator('#area option').allTextContents()
+      const editor = page.locator('#boardTextInput')
+      const canvas = page.locator('main > canvas')
+      assert.deepEqual(await page.evaluate(() => items), [])
+      assert.deepEqual(await areasShown(), ['エリア移動'])
+      assert.equal(await canvas.getAttribute('aria-label'), 'ボードの描画領域')
+
+      await selectFileAction(page, 'openSampleBoard')
+      assert.deepEqual(await areasShown(), ['エリア移動', '議題', '参考資料'])
+      await canvas.dblclick()
+      await editor.fill('入力途中の文字')
+      const snapshot = () => page.evaluate(() => ({
+        documentId: saveDocumentId, records: items, selection: [...selected], draftEdited, draft: input.value
+      }))
+      const draft = await snapshot()
+      assert.equal(draft.draftEdited, true)
+      for (const id of ['newBoard', 'openSampleBoard']) {
+        let message
+        page.once('dialog', dialog => {
+          message = dialog.message()
+          return dialog.dismiss()
+        })
+        await selectFileAction(page, id)
+        assert.match(message, /未保存の変更/)
+        assert.deepEqual(await snapshot(), draft)
+        assert.ok(await editor.isVisible())
+      }
+
+      page.once('dialog', dialog => dialog.accept())
+      await selectFileAction(page, 'newBoard')
+      assert.deepEqual(await page.evaluate(() => ({
+        records: items, draft: input.value, dirty: hasUnsavedChanges(),
+        undo: board.canUndo, view: camera.view, handle: saveHandle
+      })), { records: [], draft: '', dirty: false, undo: false, view: { x: 0, y: 0, zoom: 1 }, handle: null })
+      assert.notEqual(await page.evaluate(() => saveDocumentId), draft.documentId)
+      assert.deepEqual(await areasShown(), ['エリア移動'])
+      await page.click('#presentationOpen')
+      assert.ok(await page.locator('#presentationEmpty').isVisible())
+      assert.ok(await page.locator('#presentationStart').isDisabled())
+      await page.click('#presentationCancel')
+
+      const { x, y } = await canvas.boundingBox()
+      await canvas.focus()
+      await page.keyboard.press('f')
+      await page.mouse.move(x + 115, y + 120)
+      await page.mouse.down()
+      await page.mouse.move(x + 440, y + 400, { steps: 8 })
+      await page.mouse.up()
+      const [area] = await page.evaluate(() => items)
+      assert.equal(area.type, 'area')
+      await canvas.focus()
+      await page.keyboard.press('t')
+      await canvas.click({ position: { x: 245, y: 245 } })
+      await editor.fill('新規ボードの内容')
+      await editor.press('Enter')
+
+      await page.click('#export')
+      await page.click('#openPngOutput')
+      assert.equal(await page.locator('#outputScope').inputValue(), 'board')
+      assert.deepEqual(await page.evaluate(() => outputJobs()[0].records.map(({ type, text }) => [type, text])),
+        [['area', area.text], ['text', '新規ボードの内容']])
+      const [png] = await Promise.all([page.waitForEvent('download'), page.click('#confirmOutput')])
+      assert.equal(readFileSync(await png.path()).toString('ascii', 1, 4), 'PNG')
+      await page.click('#closeOutput')
+
+      await page.click('#presentationOpen')
+      assert.deepEqual(await page.evaluate(() => presentationDraft.map(({ id }) => id)), [area.id])
+      await page.click('#presentationStart')
+      assert.match(await page.textContent('#presentationPosition'), /^1 \/ 1/)
+      await page.click('#presentationEnd')
+
+      page.once('dialog', dialog => dialog.accept())
+      await selectFileAction(page, 'openSampleBoard')
+      assert.deepEqual(await areasShown(), ['エリア移動', '議題', '参考資料'])
+      assert.equal(await page.evaluate(() => board.canUndo), false)
+      assert.ok(await page.evaluate(() => items.every(({ id }) => id !== area.id)))
+    } finally {
+      await browser.close()
+    }
+  })
+
   test(channel + ' 未反映の文字・書式があるとPNG出力を案内で止める', async t => {
     const url = pathToFileURL(join(process.cwd(), 'dist/offboard.html')).href
     const browser = await chromium.launch({ channel, headless: true })
@@ -300,6 +419,7 @@ for (const channel of ['chrome', 'msedge']) {
       const page = await context.newPage()
       page.setDefaultTimeout(5000)
       await page.goto(url)
+      await openSampleFixture(page)
       const canvas = page.locator('main > canvas')
       const editor = page.locator('#boardTextInput')
       const size = page.locator('#inlineSize')
@@ -470,6 +590,7 @@ for (const channel of ['chrome', 'msedge']) {
       await page.getByText('起動完了', { exact: true }).waitFor()
       assert.equal(await page.locator('header .brand svg').isVisible(), true)
       assert.equal(await page.locator('body').evaluate(el => getComputedStyle(el).display), 'grid')
+      await openSampleFixture(page)
       const canvas = page.locator('main > canvas')
       const pixels = () => canvas.evaluate(el => el.toDataURL())
       const initial = await pixels()
@@ -488,7 +609,7 @@ for (const channel of ['chrome', 'msedge']) {
       assert.equal(await canvas.getAttribute('aria-label'), '<b>議題</b>')
       assert.equal(await page.locator('b').count(), 0)
       assert.deepEqual(await page.evaluate(() => window.violations), [])
-      await page.reload()
+      await reloadSample(page)
       await t.test('左の種類選択と固定・左右同期', async () => {
         await page.click('#closePanel')
         await page.click('[data-key=L]')
@@ -514,34 +635,34 @@ for (const channel of ['chrome', 'msedge']) {
           assert.equal(await page.locator('[data-family]:visible [aria-pressed=true]').getAttribute('value'),kind)
         }
       })
-      await page.reload()
+      await reloadSample(page)
       await t.test('消去モードと手書き線の両端・中央の画素', () => eraser(page, channel))
-      await page.reload()
+      await reloadSample(page)
       await t.test('文字・付箋・合成IME・貼付',()=>richAcceptance(page))
-      await page.reload()
+      await reloadSample(page)
       await t.test('描画・消去・書式', () => drawing(page))
-      await page.reload()
+      await reloadSample(page)
       await t.test('共通パレットの適用先・履歴・狭幅キーボード操作', () => colorPaletteAcceptance(page))
-      await page.reload()
+      await reloadSample(page)
       await t.test('エリア操作・階層と所属', () => areaTest(page))
-      await page.reload()
+      await reloadSample(page)
       await t.test('グループと接続', () => groupsTest(page))
-      await page.reload()
+      await reloadSample(page)
       await t.test('選択・変形・ロックと配置', () => editingTest(page))
-      await page.reload()
+      await reloadSample(page)
       await t.test('画像の取込・編集とUndo', () => imagesTest(page))
-      await page.reload()
+      await reloadSample(page)
       await t.test('20 MB級画像の共有とメモリ', child => imageMemoryTest(page, child))
-      await page.reload()
+      await reloadSample(page)
       await t.test('パネル・テーマ・選択操作と編集履歴', () => panels(page))
-      await page.reload()
+      await reloadSample(page)
       await t.test('右クリックの表示範囲・選択・キー操作・所属のロック', async () => {
         const viewport = page.viewportSize()
         try {
           await contextMenuTest(page)
         } finally {
           await page.setViewportSize(viewport)
-          await page.reload()
+          await reloadSample(page)
         }
       })
       await t.test('編集パネルの選択・ロック・文字編集中の表示', async () => {
@@ -550,27 +671,27 @@ for (const channel of ['chrome', 'msedge']) {
           await selectionPanelTest(page)
         } finally {
           await page.setViewportSize(viewport)
-          await page.reload()
+          await reloadSample(page)
         }
       })
       await t.test('キャンバス上の文字編集と右ドラッグ', () => directEditingTest(page))
-      await page.reload()
+      await reloadSample(page)
       await t.test('編集中のボード履歴と選択解除', () => textEditingTransitionsTest(page))
-      await page.reload()
+      await reloadSample(page)
       await t.test('表示位置での範囲選択・部分書式・IME・ロック', () => inlineTextAcceptance(page, context))
-      await page.reload()
+      await reloadSample(page)
       await t.test('右パネルを閉じた状態の選択・文字編集ツールバー', () => canvasToolbarAcceptance(page))
-      await page.reload()
+      await reloadSample(page)
       await t.test('カードの枠外にある行とキャレットの描画', () => inlineOverflowTest(page))
-      await page.reload()
+      await reloadSample(page)
       await t.test('編集中に伸びた付箋でのクリックと範囲選択', () => inlineStickyGrowthTest(page))
-      await page.reload()
+      await reloadSample(page)
       await t.test('カーニングを含む文字列の行末と選択範囲', () => inlineKerningTest(page))
-      await page.reload()
+      await reloadSample(page)
       await t.test('PNGの6範囲・寸法・ZIPと印刷・PDF', () => outputAcceptance(page, channel))
-      await page.reload()
+      await reloadSample(page)
       await t.test('プレゼンテーションの順序・フィット・編集保護', () => presentationAcceptance(page))
-      await page.reload()
+      await reloadSample(page)
       await t.test('ツールの固定・連続使用・入力保護', () => toolKeys(page))
       await t.test('集中モードと全画面', () => displayModes(page))
       await t.test('共通の画面部品と狭幅メニュー', () => layout(page))
@@ -1090,7 +1211,7 @@ async function contextMenuTest(page) {
   await canvas.click()
   await assertInsideCanvas(page.locator('#floating'))
   await page.setViewportSize(viewport)
-  await page.reload()
+  await reloadSample(page)
 
   await canvas.click()
   const selectedCard = await state()
@@ -1808,7 +1929,7 @@ async function directEditingTest(page) {
   const viewport = page.viewportSize()
   try {
     await page.setViewportSize({width:390,height:740})
-    await page.reload()
+    await reloadSample(page)
     await panel.waitFor({state:'hidden'})
     await doubleClick(0,0)
     assert.ok(await inline.isVisible() && !(await panel.isVisible()))
@@ -2771,7 +2892,7 @@ async function editingTest(page) {
   assert.equal(await page.evaluate(()=>board.get(home.id).ink),'#123456')
   await draw(cx-220,cy+90,cx+220,cy-90)
   assert.deepEqual(await page.evaluate(()=>[selected.size,selected.has(card.id)]),[1,true])
-  await page.reload()
+  await reloadSample(page)
   // 回転前の矩形の四隅で代用すると、左端が約12pxずれる。
   await page.selectOption('#kind','O')
   await draw(60,70,180,110)
@@ -2805,7 +2926,7 @@ async function editingTest(page) {
     })
   })
   assert.ok(Math.abs(edges[0]-edges[1])<=1&&edges[0]<60)
-  await page.reload()
+  await reloadSample(page)
   const state=()=>page.evaluate(()=>board.snapshot())
   const chosen=()=>page.evaluate(()=>objects())
   const replay=async before=>{
@@ -2962,7 +3083,7 @@ async function groupsTest(page) {
   const op=k=>page.click('[data-op="'+k+'"]')
   const state=()=>page.evaluate(()=>board.snapshot())
   for(const k of ['L','A','both']) {
-    await page.reload()
+    await reloadSample(page)
     await draw('R',80,100,160,160)
     await draw('R',300,100,380,160)
     await draw(k,160,130,300,130)
@@ -3069,7 +3190,7 @@ async function groupsTest(page) {
   assert.equal((await state()).find(i=>i.id===transformed[5].id).start,null)
   await page.click('#undo')
   assert.equal((await state())[5].start.targetId,transformed[3].id)
-  await page.reload()
+  await reloadSample(page)
   await draw('R',80,100,160,160)
   await page.keyboard.down('Shift')
   await click(b.width/2,b.height/2)
@@ -3101,7 +3222,7 @@ async function groupsTest(page) {
   assert.match(await page.textContent('#summary'),/完全ロック/)
   await page.mouse.dblclick(b.x+100,b.y+140)
   await page.waitForSelector('#weight:disabled',{state:'attached',timeout:2000})
-  await page.reload()
+  await reloadSample(page)
   await draw('R',80,100,160,160)
   await draw('R',170,100,250,160)
   await page.keyboard.down('Shift')
@@ -3117,7 +3238,7 @@ async function groupsTest(page) {
   assert.deepEqual(await state(),stacked)
   await page.click('#undo')
   assert.equal((await state())[4].id,stacked[6].id)
-  await page.reload()
+  await reloadSample(page)
   await draw('triangle',150,65,270,185)
   await draw('L',50,125,180,125)
   const triangle=await state()
@@ -3199,7 +3320,7 @@ async function areaTest(page) {
   await page.getByRole('button',{name:'設計',exact:true}).click()
   assert.equal(await page.evaluate(()=>camera.view.x),-112.5)
 
-  await page.reload()
+  await reloadSample(page)
   await drag(-240,-140,-10,-60,'f')
   const left=await last()
   await drag(-190,-130,-70,-70,'f')
@@ -3222,7 +3343,7 @@ async function areaTest(page) {
   await roundtrip(()=>page.click('[data-op=x0]'))
   assert.equal((await last()).x,left.x)
 
-  await page.reload()
+  await reloadSample(page)
   await drag(-240,-140,-40,-60,'f')
   const back=await last()
   await drag(-120,-135,90,-65,'f')
@@ -3238,7 +3359,7 @@ async function areaTest(page) {
   await roundtrip(()=>drag(60,-105,150,-105))
   assert.equal((await state()).at(-2).parentAreaId,back.parentAreaId)
 
-  await page.reload()
+  await reloadSample(page)
   await drag(-240,-140,-20,-60,'f')
   const container=await last()
   await drag(30,-130,130,-70,'f')
@@ -3249,7 +3370,7 @@ async function areaTest(page) {
   await roundtrip(()=>drag(-20,-105,80,-105))
   assert.equal((await last()).parentAreaId,container.parentAreaId)
 
-  await page.reload()
+  await reloadSample(page)
   for(let j=0;j<5;j++) {
     await drag(-240+j*20,-140+j*3,240-j*20,-60-j*3,'f')
     const s=await state()
@@ -3268,7 +3389,7 @@ async function areaTest(page) {
   await rows.last().dragTo(rows.nth(2))
   assert.equal((await last()).parentAreaId,tree[3].id)
 
-  await page.reload()
+  await reloadSample(page)
   await drag(-240,-140,240,-60,'f')
   await drag(-160,-120,-100,-80,'r')
   await drag(100,-120,160,-80,'r')
@@ -3299,7 +3420,7 @@ async function areaTest(page) {
   assert.equal((await state()).length,grouped.length)
 
   // 子を先に作成しても、不透明な親の上で子を表示・選択できる。
-  await page.reload()
+  await reloadSample(page)
   await drag(-190,-125,-100,-65,'f')
   const early=await last()
   await page.fill('[data-area=fill]','#ff0000')
@@ -3378,7 +3499,7 @@ async function richAcceptance(page) {
   assert.equal(box.text,'一行目\n二行目')
   assert.equal(box.rich.runs[0].end,4)
   assert.equal(box.rich.runs[1].style.list,'')
-  await page.reload()
+  await reloadSample(page)
   await page.click('[data-key=S]')
   await page.mouse.click(x-160,y-100)
   await edit.fill('予定')
@@ -3416,7 +3537,7 @@ async function richAcceptance(page) {
   assert.equal((await last()).text,'')
   await page.keyboard.press('Control+y')
   assert.equal((await last()).rich.base.list,'dot')
-  await page.reload()
+  await reloadSample(page)
   for(const key of ['R','A']) {
     await page.click('[data-key='+key+']')
     await drag(x-150,y-120,120,key==='R'?150:0)
@@ -3453,6 +3574,7 @@ async function ofbdRoundtrip(browser, url, dir) {
   const source = await browser.newContext({ offline: true, viewport: { width: 1280, height: 800 } })
   const page = await source.newPage()
   await page.goto(url)
+  await openSampleFixture(page)
   await page.evaluate(async () => {
     const surface = document.createElement('canvas')
     surface.width = 40
@@ -3561,6 +3683,7 @@ async function manualSaveTest(browser, url) {
   try {
     const page = await context.newPage()
     await page.goto(url)
+    await openSampleFixture(page)
     await page.evaluate(() => {
       const verify = window.saveVerify = { events: [], blobs: [], pickers: 0, aborted: 0 }
       document.addEventListener('offboard:manual-saved', ({ detail: { version, method } }) => verify.events.push({ version, method }))

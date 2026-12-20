@@ -9,10 +9,12 @@ const canvas = document.querySelector('canvas')
 const ctx = canvas.getContext('2d')
 const input = document.getElementById('boardTextInput')
 const board = new Board()
-const home = board.create('area', { z: 0, x: -260, y: -150, w: 520, h: 300, text: '議題' })
-const notes = board.create('area', { z: 1, x: 1300, y: 400, w: 600, h: 400, text: '参考資料' })
-const card = board.create('card', { z: 2, x: -180, y: -54, w: 360, h: 108, text: '', areaId: home.id })
-board.load([home, notes, card])
+function sampleBoard() {
+  const home = board.create('area', { z: 0, x: -260, y: -150, w: 520, h: 300, text: '議題' })
+  const notes = board.create('area', { z: 1, x: 1300, y: 400, w: 600, h: 400, text: '参考資料' })
+  const card = board.create('card', { z: 2, x: -180, y: -54, w: 360, h: 108, text: '', areaId: home.id })
+  return [home, notes, card]
+}
 let items = board.snapshot()
 let panelTextActive = false
 const camera = new Camera()
@@ -22,8 +24,6 @@ const inlineEditor = byId('inlineEditor')
 const panelTextInput = byId('panelTextInput')
 const panelTextEditor = panelTextInput.closest('.editor')
 const areaList = byId('area')
-for (const area of items.filter(item => item.type === 'area'))
-  areaList.add(new Option(area.text, area.id))
 
 let width, height, frame, drag, wheelStart, timer
 function render() {

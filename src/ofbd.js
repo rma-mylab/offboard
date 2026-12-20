@@ -129,8 +129,44 @@ function currentOfbdSettings() {
     guide: byId('guide').value, view: { ...camera.view }
   }
 }
+function canReplaceBoard() {
+  return !ofbdBusy && !importingImages && !motion && !gesture && !drag && !composing
+}
+function confirmBoardReplacement(action) {
+  return !hasUnsavedChanges() || confirm('未保存の変更があります。' + action + '現在の内容を置き換えますか？')
+}
+function finishBoardReplacement(settings, { handle = null, fromFile = false, restoring = false } = {}) {
+  finishWheel()
+  selected.clear()
+  clipboard = []
+  lastSticky = null
+  endTextEditing()
+  input.dataset.id = ''
+  camera.past.length = 0
+  camera.future.length = 0
+  camera.view = settings.view
+  byId('boardName').textContent = settings.name
+  byId('background').value = settings.background
+  byId('guide').value = settings.guide
+  resetManualSave(fromFile)
+  if (restoring) cleanVersion = null
+  saveHandle = handle
+  chooseTool('V')
+  syncBoard()
+}
+function openStarterBoard(sample) {
+  if (!canReplaceBoard()) return
+  const action = sample ? 'サンプルを開いて' : '新規ボードを作って'
+  if (!confirmBoardReplacement(action)) return
+  board.load(sample ? sampleBoard() : [])
+  finishBoardReplacement({
+    name: sample ? 'サンプルボード' : '無題のボード',
+    background: byId('background').defaultValue, guide: 'none', view: { x: 0, y: 0, zoom: 1 }
+  })
+  announce(sample ? 'サンプルボードを開きました' : '新規ボードを作成しました')
+}
 async function openOfbd(file, handle = null, restore = null) {
-  if (!file || ofbdBusy || importingImages || motion || gesture || drag || composing) return
+  if (!file || !canReplaceBoard()) return
   ofbdBusy = true
   showSaveState()
   const before = items
@@ -143,7 +179,7 @@ async function openOfbd(file, handle = null, restore = null) {
     ofbdCheck(before === items && beforeText === input.value && beforeDraft === draftChange && beforeSettings === JSON.stringify(currentOfbdSettings()) &&
       !importingImages && !motion && !gesture && !drag && !composing,
     '読み込み中に操作が行われました。操作を終えてから開き直してください')
-    if (hasUnsavedChanges() && !confirm('未保存の変更があります。ボードを開いて現在の内容を置き換えますか？')) return
+    if (!confirmBoardReplacement('ボードを開いて')) return
     board.load(loaded.candidate.snapshot())
     for (const [key, { asset, info }] of loaded.assets) {
       if (imageRefs.get(key)?.deref() !== asset) {
@@ -155,22 +191,7 @@ async function openOfbd(file, handle = null, restore = null) {
     }
     for (const [asset, bitmap] of loaded.bitmaps) imageBitmaps.set(asset, bitmap)
     loaded.bitmaps.clear()
-    finishWheel()
-    selected.clear()
-    clipboard = []
-    lastSticky = null
-    input.dataset.id = ''
-    camera.past.length = 0
-    camera.future.length = 0
-    camera.view = loaded.settings.view
-    byId('boardName').textContent = loaded.settings.name
-    byId('background').value = loaded.settings.background
-    byId('guide').value = loaded.settings.guide
-    resetManualSave(!restore)
-    if (restore) cleanVersion = null
-    saveHandle = handle
-    chooseTool('V')
-    syncBoard()
+    finishBoardReplacement(loaded.settings, { handle, fromFile: !restore, restoring: !!restore })
     if (restore) await restore()
     announce(restore ? 'ボードを復元しました' : 'ボードを開きました')
     return true
@@ -288,6 +309,12 @@ async function saveOfbd(mode) {
 function setupOfbd() {
   resetManualSave(false)
   const picker = byId('boardFile')
+  for (const [id, sample] of [['newBoard', false], ['openSampleBoard', true]]) {
+    byId(id).onclick = () => {
+      byId('files').hidePopover()
+      openStarterBoard(sample)
+    }
+  }
   byId('openBoard').onclick = async () => {
     if (ofbdBusy) return
     byId('files').hidePopover()
