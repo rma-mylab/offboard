@@ -225,7 +225,9 @@ function updatePanels() {
   const visibleWidth = visibleCanvasWidth()
   floating.hidden = visibleWidth < 40 || left >= visibleWidth || top > height || left + rect.w * zoom < 0 || bottom < 0
   if (floating.hidden) return
-  byId('canvasFront').hidden = !objects().some(removable)
+  const selectedObjects = objects()
+  byId('canvasDuplicate').hidden = !selectedObjects.length
+  byId('canvasFront').hidden = !selectedObjects.some(removable)
   updateCanvasColor(byId('canvasInk'), ink)
   for (const [key,button] of canvasDrawingColors) updateCanvasColor(button, canvasDrawingContext(key))
   placeCanvasToolbar(floating, rect, visibleWidth)
@@ -275,21 +277,29 @@ byId('canvasFront').onclick = () => command('front')
 
 const canvasTooltip = byId('canvasTooltip')
 let hoveredTool
+function updateHoveredTool(event) {
+  const button = event.target.closest('[data-tooltip]')
+  if (hoveredTool === button) return
+  hoveredTool = button
+  refresh()
+}
+function clearHoveredTool() {
+  if (!hoveredTool) return
+  hoveredTool = null
+  refresh()
+}
+document.addEventListener('keydown', clearHoveredTool)
 for (const toolbar of [floating,inlineToolbar]) {
-  toolbar.addEventListener('pointerover', event => {
-    hoveredTool = event.target.closest('[data-tooltip]')
-    refresh()
-  })
-  toolbar.addEventListener('pointerout', () => {
-    hoveredTool = null
-    refresh()
-  })
+  toolbar.addEventListener('pointerover', updateHoveredTool)
+  toolbar.addEventListener('pointermove', updateHoveredTool)
+  toolbar.addEventListener('pointerleave', clearHoveredTool)
   toolbar.addEventListener('focusin', refresh)
   toolbar.addEventListener('focusout', refresh)
 }
 function positionCanvasTooltip() {
   const focused = document.activeElement
-  const source = focused?.matches('main [data-tooltip]:focus-visible') ? focused : hoveredTool
+  const source = hoveredTool?.getClientRects().length ? hoveredTool :
+    focused?.matches('main [data-tooltip]:focus-visible') ? focused : null
   const anchor = source?.getBoundingClientRect()
   canvasTooltip.hidden = !anchor?.width || source.disabled || !!colorSource
   if (canvasTooltip.hidden) return

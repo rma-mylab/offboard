@@ -1802,6 +1802,13 @@ async function canvasToolbarAcceptance(page) {
     await page.keyboard.press('Tab')
     assert.equal(await page.evaluate(()=>document.activeElement.id),'canvasInk')
     await tooltip.filter({hasText:'選択対象の文字色'}).waitFor()
+    await duplicate.hover()
+    await tooltip.filter({hasText:/^複製$/}).waitFor()
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'canvasInk')
+    await page.keyboard.press('Tab')
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'canvasDuplicate')
+    await page.keyboard.press('Shift+Tab')
+    await tooltip.filter({hasText:'選択対象の文字色'}).waitFor()
     await page.keyboard.press('Enter')
     await palette.waitFor()
     assert.match(await page.locator('#colorScope').textContent(), /文字全体/)
@@ -1815,6 +1822,17 @@ async function canvasToolbarAcceptance(page) {
     assert.equal(await page.evaluate(()=>items.length),count+1)
     await page.locator('#undo').click()
     assert.equal(await page.evaluate(()=>items.length),count)
+
+    const area = await page.evaluate(() => {
+      const item = items.find(isArea)
+      selectItems([item])
+      refresh()
+      return item.id
+    })
+    await floating.waitFor()
+    await ink.waitFor()
+    assert.equal(await page.evaluate(()=>selected.values().next().value),area)
+    assert.ok(!(await duplicate.isVisible()))
 
     const ids = await page.evaluate(() => {
       const shape = board.create('drawing',{kind:'R',format:defaults,z:3,x:-140,y:-80,w:60,h:50})
@@ -1903,6 +1921,52 @@ async function canvasToolbarAcceptance(page) {
       assert.deepEqual(await page.evaluate(()=>expandText(board.get(card.id)).map(s=>[s.color,!!s.bold,s.size])),after)
     }
 
+    for (const viewport of [{width:1200,height:800},{width:390,height:300}]) {
+      await page.setViewportSize(viewport)
+      for (const edge of ['left','right']) {
+        const point = await page.evaluate(edge => {
+          camera.view = {x:0,y:0,zoom:1}
+          const rect = canvas.getBoundingClientRect()
+          const x = edge === 'left' ? 4-width/2 : width/2-184
+          const y = -height/2 + (height-100)*.13
+          const memo = {...board.get(card.id),x,y,w:180,h:100,lock:null,text:'abcdefghijklmno',
+            rich:{base:initialStyle,box:initialBox,runs:[]}}
+          commitScene({update:[memo]})
+          syncBoard()
+          return {x:rect.left+width/2+x+90,y:rect.top+height/2+y+50}
+        },edge)
+        await page.mouse.dblclick(point.x,point.y)
+        await toolbar.waitFor()
+        await page.keyboard.press('Control+End')
+        await page.keyboard.press('Tab')
+        await page.keyboard.press('Enter')
+        await palette.waitFor()
+        await page.waitForFunction(()=>frame===null)
+        const {caret,rotation} = await page.evaluate(() => {
+          const {item,row,stop} = inlineText
+          const p = screenTextPoint(item,row.x+stop.x,row.y)
+          const grip = handle(board.get(card.id))
+          const rect = canvas.getBoundingClientRect()
+          return {
+            caret:{x:rect.left+p.x-2,y:rect.top+p.y,width:4,height:row.h},
+            rotation:{x:rect.left+width/2+grip.x-9,y:rect.top+height/2+grip.y-9,width:18,height:18}
+          }
+        })
+        const menu = await sizeOf(palette)
+        assert.ok(inside(menu,{x:0,y:0,...viewport}), `${edge} ${viewport.width}: パレットが画面内に収まる`)
+        assert.ok(!overlaps(menu,caret), `${edge} ${viewport.width}: キャレットを覆わない`)
+        assert.ok(!overlaps(menu,rotation), `${edge} ${viewport.width}: 回転ハンドルを覆わない`)
+        assert.ok(!overlaps(menu,await sizeOf(toolbar)))
+        const swatch = palette.getByRole('group',{name:'基本色'}).getByRole('button',{name:'#dc2626',exact:true})
+        for (let i=0; i<16 && !(await swatch.evaluate(el=>document.activeElement===el)); i++)
+          await page.keyboard.press('Tab')
+        assert.ok(await swatch.evaluate(el=>document.activeElement===el))
+        await page.keyboard.press('Enter')
+        assert.ok(await page.evaluate(()=>marks.every(style=>style.color==='#dc2626')))
+        await page.locator('#cancelInlineText').click()
+      }
+    }
+    await page.setViewportSize({width:390,height:480})
     const locked = await setup('bottom','full')
     await page.mouse.dblclick(locked.x,locked.y)
     assert.ok(!(await toolbar.isVisible()) && !(await ink.isVisible()))

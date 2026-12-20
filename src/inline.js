@@ -85,6 +85,13 @@ function visibleCanvasWidth() {
   return panel.hidden ? width : Math.min(width,panel.getBoundingClientRect().left-canvas.getBoundingClientRect().left)
 }
 
+function inlineCaretRect({item,row,stop}) {
+  const x = row.x + stop.x
+  const a = screenTextPoint(item,x,row.y), b = screenTextPoint(item,x,row.y+row.h)
+  return {left:Math.min(a.x,b.x)-2,right:Math.max(a.x,b.x)+2,
+    top:Math.min(a.y,b.y),bottom:Math.max(a.y,b.y)}
+}
+
 function positionInlineEditor() {
   if (!inlineText?.direct) return
   const {item,row,stop} = inlineText
@@ -94,11 +101,7 @@ function positionInlineEditor() {
   input.style.left = Math.max(0,Math.min(visible-2,anchor.x))+'px'
   input.style.top = Math.max(0,Math.min(height-size,anchor.y-size/2))+'px'
   input.style.fontSize = size+'px'
-  const x = row.x + stop.x
-  const a = screenTextPoint(item,x,row.y), b = screenTextPoint(item,x,row.y+row.h)
-  const caret = {left:Math.min(a.x,b.x),right:Math.max(a.x,b.x),
-    top:Math.min(a.y,b.y),bottom:Math.max(a.y,b.y)}
-  placeCanvasToolbar(inlineToolbar, box(item), visible, caret)
+  placeCanvasToolbar(inlineToolbar, box(item), visible, inlineCaretRect(inlineText))
 }
 
 function placeCanvasToolbar(toolbar, bounds, visible, caret) {
