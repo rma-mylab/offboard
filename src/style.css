@@ -63,7 +63,7 @@ nav select { padding: 0 6px }
 #status { color: var(--muted); overflow: hidden; text-overflow: ellipsis }
 nav:has(#status.wrap-status) { flex-wrap: wrap }
 #status.wrap-status { white-space: normal; overflow-wrap: anywhere }
-.saving { font-size: 13px; color: var(--muted); margin-left: auto; padding-left: 10px }
+.saving { flex: none; font-size: 13px; color: var(--muted); margin-left: auto; padding-left: 10px }
 .zoom { margin-left: 12px; gap: 2px; border: 1px solid var(--line); border-radius: 10px; padding: 3px; box-shadow: 0 4px 12px rgba(16,24,40,.10) }
 .zoom button { height: 28px }
 #reset { min-width: 48px; padding: 0 4px; color: var(--muted) }
@@ -180,12 +180,11 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px }
 }
 @media(max-width:1060px) {
   #tools { width: 54px; padding: 10px 6px }
-  #tools h2, #palette span, #palette kbd, .saving { display: none }
+  #tools h2, #palette span, #palette kbd { display: none }
   #palette button { justify-content: center }
   #palette [data-family] { margin: 0; padding: 0; border: 0 }
   #palette [data-family] button { padding: 4px; white-space: normal; font-size: 12px; height: auto }
   #pin { padding: 0; font-size: 12px }
-  .zoom { margin-left: auto }
 }
 @media(max-width:720px) {
   body { grid-template-rows: auto minmax(0,1fr) auto }

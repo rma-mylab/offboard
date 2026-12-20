@@ -3599,6 +3599,20 @@ async function manualSaveTest(browser, url) {
     }
     const waitState = value => page.waitForFunction(value => !ofbdBusy && byId('saveState').textContent === value, value)
     const confirm = page.locator('#downloadConfirmation')
+    const checkStateLayout = async value => {
+      for (const width of [1440, 1024, 1060, 1061, 1024]) {
+        await page.setViewportSize({ width, height: 800 })
+        await waitState(value)
+        const badge = await page.locator('#saveState').boundingBox()
+        assert.ok(badge && badge.x >= 0 && badge.x + badge.width <= width && badge.y + badge.height <= 800,
+          `${width}px: ${value} が画面内に表示される`)
+        const file = await page.locator('#file').boundingBox()
+        const zoom = await page.locator('.zoom').boundingBox()
+        assert.ok(file.y + file.height <= badge.y && badge.x + badge.width <= zoom.x,
+          `${width}px: ${value} がファイル・ズーム操作と重ならない`)
+      }
+      await page.setViewportSize({ width: 1280, height: 720 })
+    }
 
     await page.locator('.editor textarea').fill('未反映')
     await page.keyboard.press('Control+s')
@@ -3611,13 +3625,14 @@ async function manualSaveTest(browser, url) {
     assert.equal(await get('pickers'), 0)
     await page.click('#draw')
     await save()
-    await waitState('保存済み')
+    await checkStateLayout('保存済み')
     assert.equal(await get('pickers'), 1)
     assert.equal(await get('active'), true)
     assert.match(await get('suggestedName'), /\.ofbd$/)
     assert.equal((await get('events')).length, 1)
     const before = await page.evaluate(() => manualSaveVersion())
     await edit('上書きする版')
+    await checkStateLayout('未保存')
     const written = await page.evaluate(() => manualSaveVersion())
     await set('wait', true)
     await save()
