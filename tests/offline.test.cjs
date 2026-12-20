@@ -320,6 +320,8 @@ for (const channel of ['chrome', 'msedge']) {
       const dialog = page.getByRole('dialog', { name: 'このアプリについて' })
       const icon = dialog.locator('#authorIcon')
       const close = dialog.getByRole('button', { name: '閉じる' })
+      const license = dialog.locator('pre')
+      const licenseToggle = dialog.getByText('MIT ライセンス', { exact: true })
       for (const width of [1280, 360]) {
         await page.setViewportSize({ width, height: 740 })
         // The app dismisses popovers when the browser dispatches its resize event.
@@ -331,13 +333,18 @@ for (const channel of ['chrome', 'msedge']) {
           canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
             .some((value, index) => index % 4 === 3 && value > 0)))
         assert.ok(await dialog.getByText('© 2026 R.Matsu', { exact: true }).isVisible())
-        assert.match(await dialog.getByText('画面部品・SVGアイコン', { exact: false }).textContent(),
-          /Copyright \(c\) 2026 R\.Matsu/)
-        assert.equal((await dialog.locator('pre').textContent()).trim(),
+        assert.ok(await close.evaluate(el => el === document.activeElement))
+        assert.equal(await license.isVisible(), false)
+        await licenseToggle.press('Enter')
+        assert.ok(await license.isVisible())
+        assert.ok(await dialog.getByText('Copyright (c) 2026 R.Matsu（MIT License）', { exact: true }).isVisible())
+        assert.equal((await license.textContent()).trim(),
           readFileSync('LICENSE', 'utf8').replace(/\r\n/g, '\n').trim())
         assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth))
-        assert.ok(await close.evaluate(el => el === document.activeElement))
-        await page.keyboard.press(width === 1280 ? 'Escape' : 'Enter')
+        await licenseToggle.press('Enter')
+        assert.equal(await license.isVisible(), false)
+        if (width === 1280) await page.keyboard.press('Escape')
+        else await close.press('Enter')
         await dialog.waitFor({ state: 'hidden' })
         assert.ok(await fileMenu.evaluate(el => el === document.activeElement))
       }
