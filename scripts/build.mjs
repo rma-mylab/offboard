@@ -17,6 +17,7 @@ const fields = {
     "style-src 'sha256-" + hash(css) + "'"
   ].join('; '),
   css, js, logo,
+  authorIcon: (await readFile(new URL('src/author-icon.webp', root))).toString('base64'),
   license: license.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
 }
 const html = template.replace(/@@(\w+)@@/g, (_, key) => {

@@ -19,4 +19,6 @@ Node.jsでリポジトリ直下から `node scripts/build.mjs` を実行し、�
 
 ## ライセンス
 
+アプリ内では［ファイル］→［このアプリについて］で、作者情報とライセンスを確認できます。
+
 [MIT License](LICENSE)
