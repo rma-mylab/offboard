@@ -80,6 +80,7 @@ function ofbdItem(item) {
   switch (item?.type) {
     case 'area':
       Object.assign(optional, { text: ofbdString(10_000), parentAreaId: ofbdRef,
+        headingAlign: ofbdEnum('left', 'center', 'right'),
         fill: ofbdColor, border: ofbdColor, transparency: ofbdPercent,
         weight: ofbdNumber(0, 12), dash: ofbdEnum('solid', 'dash', 'dot'),
         points: v => Array.isArray(v) && v.length === 1 && v.every(ofbdPoint) })

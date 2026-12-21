@@ -132,6 +132,11 @@ main { grid-area: board; position: relative; overflow: hidden }
   position: absolute; width: 2px; height: 1em; padding: 0; border: 0;
   resize: none; overflow: hidden; opacity: 0;
 }
+#areaNameInput {
+  position: absolute; z-index: 1; box-sizing: border-box; height: 30px; padding: 0 3px;
+  border: 1px solid var(--accent); border-radius: 4px; background: var(--paper);
+  color: var(--ink); font: 600 16px system-ui;
+}
 canvas.text-select { cursor: text }
 canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: var(--shape-resize-cursor, auto) }
 canvas.pan, canvas.hand { cursor: grab }

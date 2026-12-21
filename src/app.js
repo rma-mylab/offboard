@@ -35,7 +35,7 @@ function render() {
   keepTextCaretVisible(inlineText)
   paint(ctx, entries, camera.view, width, height, {
     background: byId('background').value, guide: byId('guide').value,
-    selected, hover, editingText: inlineText,
+    selected, hover, editingText: inlineText, editingAreaName: areaNameTarget,
     moving: !!(drag?.started || wheelStart)
   })
   overlay()
@@ -53,8 +53,9 @@ function render() {
   byId('next').disabled = !camera.future.length || !!wheelStart
   byId('selection').disabled = !selected.size
   showSaveState()
-  if (motion || gesture || drag || wheelStart) floating.hidden = true
+  if (motion || gesture || drag || wheelStart || areaNameTarget) floating.hidden = true
   positionInlineEditor()
+  positionAreaNameEditor()
   if (colorToolbar) positionColorPalette()
   positionCanvasTooltip()
 }

@@ -73,7 +73,7 @@ function drawGuides(ctx, guide, left, top, width, height, zoom, guideScale) {
 
 function paint(ctx, items, view, width, height, {
   background = '#ffffff', guide = 'none', guideScale = 1, areaBorders = true, areaHeadings = true,
-  selected, hover, editingText, moving = false, output = false
+  selected, hover, editingText, editingAreaName, moving = false, output = false
 } = {}) {
   const { zoom } = view
   const { x: left, y: top } = worldAt(view, -width / 2, -height / 2)
@@ -134,11 +134,19 @@ function paint(ctx, items, view, width, height, {
       ctx.strokeStyle = !output && selected?.has(id) ? '#2563eb' : item.border || '#aabbd4'
       ctx.strokeRect(x, y, w, h)
     }
-    if(showText&&(!area||areaHeadings)) {
+    if (area) {
+      if (showText && areaHeadings && text && editingAreaName !== id) {
+        const heading = areaHeading(item)
+        ctx.fillStyle = ink || '#1e40af'
+        ctx.font = AREA_HEADING_FONT
+        ctx.textAlign = heading.align
+        ctx.fillText(text, heading.x, heading.y, heading.width)
+      }
+    } else if(showText) {
       if(editing||item.rich&&text) layoutText(ctx,item,true,editing)
       else if(text||type==='card') {
         ctx.fillStyle = ink || '#1e40af'
-        ctx.fillText(text || '最初のメモ', x + w / 2, y + (area ? 26 : h / 2), Math.max(1,w - 32))
+        ctx.fillText(text || '最初のメモ', x + w / 2, y + h / 2, Math.max(1,w - 32))
       }
     }
     ctx.restore()

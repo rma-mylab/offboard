@@ -172,6 +172,7 @@ function hitAt(e, includeLabels=false, draftItem) {
     if(i.type==='group') return false
     const q=turn(i,p,-1)
     if(includeLabels && linear(i.kind) && i.text && i.rich && textLabelHit(textLayout(ctx,i),q)) return true
+    if(includeLabels && isArea(i) && areaHeadingHit(i,q)) return true
     return i.kind ? shapeHit(i,q) : q.x>=i.x&&q.x<=i.x+i.w&&q.y>=i.y&&q.y<=i.y+i.h
   })
 }
@@ -201,7 +202,7 @@ function updatePanels() {
   const lockLabel = !lock ? '' : fullyLocked(first) ? ' · 完全ロック' :
     first.lock || inherited(first) ? ' · 位置ロック' : ' · ロック済みの子を含む'
   byId('summary').textContent = single ?
-    (first.type === 'area' ? 'エリア · ' + first.text : first.name || objectTypeLabel(first)) +
+    (first.type === 'area' ? (first.text ? 'エリア · ' + first.text : areaLabel(first)) : first.name || objectTypeLabel(first)) +
       lockLabel + (inherited(first) ? '（親グループ）' : '') + '\n' + first.w + ' × ' + first.h + ' px' :
     chosen.length ? chosen.length + ' 件を選択' : '選択なし'
   showEditing()
@@ -450,12 +451,14 @@ function continueTextDraft() {
 byId('showTextFormatting').onclick = () => openPanelText(input.disabled ? byId('discardTextDraft') : byId('rich-font'))
 
 canvas.ondblclick = e => {
+  if (tool !== 'V') return
   const child=hitAt(e,true)
-  if(tool==='V'&&child?.groupId) {
+  if (isArea(child) && areaHeadingHit(child, turn(child, cursorPoint(e), -1))) return beginAreaNameEdit(child)
+  if(child?.groupId) {
     selectItems([child])
     refresh()
   }
-  if (tool === 'V' && writableText(child) && (inlineEditor.hidden || child.id!==inlineDraftId)) editCard(child,true,e)
+  if (writableText(child) && (inlineEditor.hidden || child.id!==inlineDraftId)) editCard(child,true,e)
 }
 function openPointerContext(e) {
   if (drag || motion || gesture) return
@@ -620,6 +623,7 @@ window.addEventListener('keydown', e => {
   if (!e.defaultPrevented && !composing && !e.isComposing && e.keyCode !== 229 &&
     (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
     e.preventDefault()
+    finishAreaNameEdit(true, true)
     saveOfbd(e.shiftKey ? 'new' : 'write')
     return
   }

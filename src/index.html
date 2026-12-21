@@ -90,6 +90,7 @@
       <button id="cancelInlineText" title="Escで取り消す">取消</button>
     </div>
   </div>
+  <input id="areaNameInput" aria-label="キャンバス上のエリア名" maxlength="10000" autocomplete="off" hidden>
   <div id="canvasTooltip" aria-hidden="true" hidden></div>
   <div id="context" popover="manual" role="menu" aria-label="キャンバスの操作">
     <button role="menuitem" tabindex="-1" data-action="edit">文字を編集</button>
@@ -124,7 +125,8 @@
     </details>
     <section id="areaPanel" data-selection-setting hidden>
       <h3>エリア</h3>
-      <label>見出し<input data-area="text"></label>
+      <label>見出し<input data-area="text" maxlength="10000"></label>
+      <label>見出しの配置<select data-area="headingAlign"><option value="left">左寄せ</option><option value="center">中央寄せ</option><option value="right">右寄せ</option></select></label>
       <label>背景<input type="color" data-area="fill" value="#bfdbfe"></label>
       <label>透明度<input type="range" data-area="transparency" value="100"></label>
       <label>枠色<input type="color" data-area="border" value="#aabbd4"></label>

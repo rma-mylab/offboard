@@ -322,6 +322,101 @@ async function reloadSample(page) {
 }
 
 for (const channel of ['chrome', 'msedge']) {
+  test(channel + ' エリア名のインライン編集・空欄・配置の保存', async () => {
+    const browser = await chromium.launch({ channel, headless: true })
+    try {
+      const page = await browser.newPage({ offline: true, viewport: { width: 1280, height: 780 } })
+      const errors = []
+      page.on('pageerror', error => errors.push(error.message))
+      await page.goto(pathToFileURL(join(process.cwd(), 'dist/offboard.html')).href)
+      await page.waitForFunction(() => recoveryReady)
+      const id = await page.evaluate(() => {
+        const area = board.create('area', { x: -200, y: -100, w: 400, h: 200, z: 0, text: '議題' })
+        board.load([area])
+        selectItems([area])
+        syncBoard()
+        showPanel('rightToggle', true)
+        return area.id
+      })
+      const field = page.locator('#areaNameInput')
+      const name = page.locator('[data-area=text]')
+      const align = page.locator('[data-area=headingAlign]')
+      const record = () => page.evaluate(id => board.get(id), id)
+      const point = async (x, y) => {
+        const bounds = await page.locator('main > canvas').boundingBox()
+        return { x: bounds.x + bounds.width / 2 + x, y: bounds.y + bounds.height / 2 + y }
+      }
+      const open = async x => {
+        const heading = await point(x, -74)
+        await page.mouse.dblclick(heading.x, heading.y)
+        await field.waitFor()
+      }
+      const drawnHeading = options => page.evaluate(({ id, options }) => {
+        const surface = document.createElement('canvas')
+        const context = surface.getContext('2d')
+        const headings = []
+        context.fillText = (text, x, y) => headings.push({ text, x, y, align: context.textAlign })
+        paint(context, [board.get(id)], { x: 0, y: 0, zoom: 1 }, 500, 300, options)
+        return headings
+      }, { id, options })
+      assert.equal(await align.inputValue(), 'center')
+      assert.deepEqual(await drawnHeading(), [{ text: '議題', x: 0, y: -74, align: 'center' }])
+      const body = await point(0, 0)
+      await page.mouse.dblclick(body.x, body.y)
+      assert.equal(await field.isVisible(), false)
+      await open(0)
+      await field.fill('変換中')
+      await field.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+      assert.equal(await field.isVisible(), true)
+      await field.press('Escape')
+      assert.equal((await record()).text, '議題')
+      await open(0)
+      await field.fill('  設計  ')
+      await field.press('Enter')
+      assert.equal((await record()).text, '設計')
+
+      await align.selectOption('left')
+      assert.deepEqual(await drawnHeading({ output: true }), [{ text: '設計', x: -184, y: -74, align: 'left' }])
+      await open(-172)
+      await field.fill('   ')
+      await field.press('Enter')
+      assert.equal((await record()).text, '')
+      assert.deepEqual(await drawnHeading(), [])
+      assert.deepEqual(await drawnHeading({ output: true }), [])
+      assert.equal(await page.locator('#area option').last().textContent(), '無題のエリア')
+      await page.click('#undo')
+      assert.equal((await record()).text, '設計')
+      await page.click('#redo')
+      assert.equal((await record()).text, '')
+
+      const reloaded = await page.evaluate(async id => {
+        const file = await encodeOfbd(board.snapshot(), currentOfbdSettings())
+        const { candidate } = await decodeOfbd(file)
+        const area = candidate.get(id)
+        board.load(candidate.snapshot())
+        syncBoard()
+        return area
+      }, id)
+      assert.equal(reloaded.text, '')
+      assert.equal(reloaded.headingAlign, 'left')
+      await name.fill('資料')
+      await name.press('Tab')
+      await align.selectOption('right')
+      assert.deepEqual(await drawnHeading({ output: true }), [{ text: '資料', x: 184, y: -74, align: 'right' }])
+      assert.deepEqual(await drawnHeading({ output: true, areaHeadings: false }), [])
+      await open(172)
+      await field.fill('参考資料')
+      await name.focus()
+      await field.waitFor({ state: 'hidden' })
+      assert.equal((await record()).text, '参考資料')
+      await align.selectOption('center')
+      assert.equal(Object.hasOwn(await record(), 'headingAlign'), false)
+      assert.deepEqual(errors, [])
+    } finally {
+      await browser.close()
+    }
+  })
+
   test(channel + ' 図形の縁をホバーしてサイズを変更する', async () => {
     const browser = await chromium.launch({ channel, headless: true })
     try {
