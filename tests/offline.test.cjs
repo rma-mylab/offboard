@@ -541,7 +541,7 @@ for (const channel of ['chrome', 'msedge']) {
     }
   })
 
-  test(channel + ' 作者アイコンと署名をオフラインで表示する', async () => {
+  test(channel + ' バージョンと作者情報をオフラインで表示する', async () => {
     const url = pathToFileURL(join(process.cwd(), 'dist/offboard.html')).href
     const browser = await chromium.launch({ channel, headless: true })
     try {
@@ -585,6 +585,7 @@ for (const channel of ['chrome', 'msedge']) {
         assert.ok(await dialog.getByText('© 2026 R.Matsu', { exact: true }).isVisible())
         assert.ok(await close.evaluate(el => el === document.activeElement))
         assert.equal(await license.isVisible(), false)
+        assert.ok(await dialog.getByText('バージョン 0.98', { exact: true }).isVisible())
         await licenseToggle.press('Enter')
         assert.ok(await license.isVisible())
         assert.ok(await dialog.getByText('Copyright (c) 2026 R.Matsu（MIT License）', { exact: true }).isVisible())
