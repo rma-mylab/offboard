@@ -94,9 +94,7 @@ function drawShape(c,i,zoom,chosen,hot) {
 function shapeHit(i,p,edgeOnly=false) {
   const open = linear(i.kind)
   const minSide = Math.min(i.w, i.h)
-  // Keep an interior that can still be grabbed for moving at small zoom levels.
-  const lineWidth = edgeOnly ? Math.min(8 / camera.view.zoom, minSide / 2 || Infinity) :
-    i.format.weight + 8 / camera.view.zoom
+  const lineWidth = (edgeOnly && !i.format.line ? 0 : i.format.weight) + 8 / camera.view.zoom
   const margin = lineWidth / 2
   if (!open && (p.x < i.x - margin || p.x > i.x + i.w + margin ||
       p.y < i.y - margin || p.y > i.y + i.h + margin)) return false
@@ -106,6 +104,10 @@ function shapeHit(i,p,edgeOnly=false) {
   ctx.lineWidth=lineWidth
   ctx.lineCap='round'
   if (!open) ctx.lineJoin='round'
+  // Include the visible stroke outside the outline and keep an interior that
+  // can still be grabbed for moving at small zoom levels.
+  if (edgeOnly && minSide > 0 && ctx.isPointInPath(path, p.x, p.y))
+    ctx.lineWidth = Math.min(lineWidth, minSide / 2)
   const hit=ctx.isPointInStroke(path,p.x,p.y)||(!edgeOnly&&!open&&ctx.isPointInPath(path,p.x,p.y))
   ctx.restore()
   return hit

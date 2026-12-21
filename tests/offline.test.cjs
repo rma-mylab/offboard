@@ -444,6 +444,18 @@ for (const channel of ['chrome', 'msedge']) {
       await move(-40, -39)
       assert.equal(await cursor(), 'ew-resize')
 
+      const [thickStroke] = await loadShapes([{ weight: 40 }])
+      await move(-70, -20)
+      assert.equal(await cursor(), 'ew-resize')
+      await move(-46, -20)
+      assert.equal(await cursor(), 'ew-resize')
+      await page.keyboard.down('Control')
+      assert.equal(await cursor(), 'auto')
+      await page.keyboard.up('Control')
+      assert.equal(await cursor(), 'ew-resize')
+      await resizeDrag([-46, -20], [-26, -20])
+      assert.deepEqual(await geometry(thickStroke), [-160, -60, 120, 80])
+
       const [small] = await loadShapes([{ h: 60 }])
       await page.evaluate(() => navigate({ ...camera.view, zoom: .15 }))
       await resizeDrag([-100, -25], [20, -25])

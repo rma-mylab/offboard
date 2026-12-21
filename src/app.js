@@ -26,7 +26,7 @@ const panelTextInput = byId('panelTextInput')
 const panelTextEditor = panelTextInput.closest('.editor')
 const areaList = byId('area')
 
-let width, height, frame, drag, wheelStart, timer
+let width, height, frame, drag, wheelStart, timer, shapeHoverPointer
 function render() {
   frame = null
   if (!motion && !gesture && !drag && !wheelStart) updatePanels()
@@ -65,6 +65,7 @@ function refresh() {
 
 function resize() {
   closeContext()
+  shapeHoverPointer = null
   if (!motion?.shapeResize) setShapeGrip()
   const rect = canvas.getBoundingClientRect()
   width = rect.width
@@ -158,10 +159,18 @@ function endDrag(cancel) {
   refresh()
 }
 
-window.addEventListener('keyup', e => {
-  if (e.code === 'Space') canvas.classList.remove('pan')
-})
+function updateShapeGripModifiers(e) {
+  const releaseSpace = e.type === 'keyup' && e.code === 'Space'
+  if (releaseSpace) canvas.classList.remove('pan')
+  if (!releaseSpace && !['Alt', 'Control', 'Meta', 'Shift'].includes(e.key)) return
+  if (!shapeHoverPointer || motion || gesture || drag || wheelStart || contextOpen()) return
+  const { altKey, ctrlKey, metaKey, shiftKey } = e
+  setShapeGrip(shapeGripAt({ ...shapeHoverPointer, altKey, ctrlKey, metaKey, shiftKey }))
+}
+window.addEventListener('keydown', updateShapeGripModifiers)
+window.addEventListener('keyup', updateShapeGripModifiers)
 window.addEventListener('blur', () => {
+  shapeHoverPointer = null
   canvas.classList.remove('pan')
   finishDrawing(true)
   stopMotion(true)
@@ -203,6 +212,8 @@ canvas.onpointermove = e => {
   if(motion?.id===e.pointerId) return moveMotion(e)
   if (!drag && (gesture || tool === 'E')) return moveDrawing(e)
   if (!drag && !motion && !wheelStart && !e.buttons) {
+    const { pointerType, offsetX, offsetY } = e
+    shapeHoverPointer = { pointerType, offsetX, offsetY }
     const grip = shapeGripAt(e)
     setShapeGrip(grip)
     if (grip) {
@@ -219,6 +230,7 @@ canvas.onpointermove = e => {
   movePan(e)
 }
 canvas.onpointerleave = () => {
+  shapeHoverPointer = null
   if (!motion?.shapeResize) setShapeGrip()
   hover = null
   hints = []
@@ -226,11 +238,14 @@ canvas.onpointerleave = () => {
 }
 canvas.onpointerup = e => {
   if (endTextSelection(e)) return
+  const { pointerType, offsetX, offsetY } = e
+  shapeHoverPointer = offsetX >= 0 && offsetX < width && offsetY >= 0 && offsetY < height ?
+    { pointerType, offsetX, offsetY } : null
   if (motion?.id === e.pointerId) {
     const resizingShape = motion.shapeResize
     moveMotion(e)
     stopMotion(false)
-    if (resizingShape && e.offsetX >= 0 && e.offsetX < width && e.offsetY >= 0 && e.offsetY < height)
+    if (resizingShape && shapeHoverPointer)
       setShapeGrip(shapeGripAt(e))
   }
   if (gesture?.id === e.pointerId) {
