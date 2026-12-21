@@ -22,22 +22,29 @@ function areaHeadingHit(area, point) {
   return point.x >= left && point.x <= left + textWidth
 }
 
-function visibleAreaHeading(point) {
-  for (const area of areas().reverse()) {
-    const local = turn(area, point, -1)
-    if (areaHeadingHit(area, local)) return area
-    if (area.transparency === 0 && local.x >= area.x && local.x <= area.x + area.w &&
-        local.y >= area.y && local.y <= area.y + area.h) return
-  }
-}
-
 const areaNameInput = document.getElementById('areaNameInput')
+const panelAreaName = document.querySelector('[data-area=text]')
 let areaNameTarget, areaNameChange = 0
 
 function hasAreaNameDraft() {
-  if (!areaNameTarget) return false
-  const area = board.get(areaNameTarget)
-  return isArea(area) && areaNameInput.value.trim() !== (area.text ?? '')
+  const field = areaNameTarget ? areaNameInput : panelAreaName
+  if (!areaNameTarget && document.activeElement !== field) return false
+  const area = board.get(areaNameTarget ?? field.dataset.owner)
+  return isArea(area) && field.value.trim() !== (area.text ?? '')
+}
+
+function applyAreaNameEdit() {
+  finishAreaNameEdit(true, true)
+  if (document.activeElement === panelAreaName && hasAreaNameDraft()) {
+    panelAreaName.onchange()
+  }
+}
+
+function discardAreaNameEdit() {
+  finishAreaNameEdit(false)
+  if (document.activeElement === panelAreaName) {
+    panelAreaName.value = board.get(panelAreaName.dataset.owner)?.text ?? ''
+  }
 }
 
 function positionAreaNameEditor() {
@@ -84,10 +91,12 @@ function finishAreaNameEdit(apply, restoreFocus = false) {
   refresh()
 }
 
-areaNameInput.addEventListener('input', () => {
-  areaNameChange++
-  showSaveState()
-})
+for (const field of [areaNameInput, panelAreaName]) {
+  field.addEventListener('input', () => {
+    areaNameChange++
+    showSaveState()
+  })
+}
 areaNameInput.addEventListener('blur', () => finishAreaNameEdit(true))
 areaNameInput.addEventListener('keydown', event => {
   if (composing || event.isComposing || event.keyCode === 229) return

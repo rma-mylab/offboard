@@ -177,6 +177,30 @@ function hitAt(e, includeLabels=false, draftItem) {
   })
 }
 
+function visibleAreaHeading(point) {
+  for (const item of paintOrder(items).reverse()) {
+    if (item.type === 'group') continue
+    const local = turn(item, point, -1)
+    const inside = local.x >= item.x && local.x <= item.x + item.w &&
+      local.y >= item.y && local.y <= item.y + item.h
+    if (isArea(item)) {
+      if (areaHeadingHit(item, local)) return item
+      if (inside && item.transparency === 0) return
+    } else if (item.kind) {
+      if (shapeHit(item, local) ||
+          (linear(item.kind) && item.text && item.rich && textLabelHit(textLayout(ctx, item), local))) return
+    } else if (inside) {
+      if (item.type !== 'text') return
+      if (item.text && item.rich) {
+        const { lines } = textLayout(ctx, item)
+        if (lines.some(line => local.y >= line.y && local.y <= line.y + line.h &&
+            line.glyphs.some(run => local.x >= line.x + run.x && local.x <= line.x + run.x + run.w &&
+              (run.segment.trim() || run.s.marker || run.s.underline || run.s.strike)))) return
+      }
+    }
+  }
+}
+
 let previousPanelSelection = ''
 function updatePanels() {
   showDrawing()
@@ -453,10 +477,9 @@ byId('showTextFormatting').onclick = () => openPanelText(input.disabled ? byId('
 canvas.ondblclick = e => {
   if (tool !== 'V') return
   const child=hitAt(e,true)
-  if (isArea(child)) {
+  if (isArea(child) || child?.type === 'text') {
     const heading = visibleAreaHeading(cursorPoint(e))
-    if (heading) beginAreaNameEdit(heading)
-    return
+    if (heading) return beginAreaNameEdit(heading)
   }
   if(child?.groupId) {
     selectItems([child])

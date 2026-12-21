@@ -144,7 +144,7 @@ function confirmBoardReplacement(action) {
 }
 function finishBoardReplacement(settings, { handle = null, fileName, fromFile = false, restoring = false, memoId = null } = {}) {
   finishWheel()
-  finishAreaNameEdit(false)
+  discardAreaNameEdit()
   selected.clear()
   clipboard = []
   lastSticky = null
@@ -267,7 +267,7 @@ async function saveOfbd(mode) {
       byId('downloadConfirmation').open || byId('storageDialog').open) return
   byId('files').hidePopover()
   if (draftEdited) return announce('先に編集中の文字・書式を反映してください')
-  finishAreaNameEdit(true, true)
+  applyAreaNameEdit()
   finishWheel()
   ofbdBusy = true
   showSaveState()

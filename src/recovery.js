@@ -291,7 +291,7 @@ function discardAndRestart() {
       }
       cleanVersion = version
       draftEdited = false
-      finishAreaNameEdit(false)
+      discardAreaNameEdit()
       location.reload()
     })
     .catch(error => {

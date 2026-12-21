@@ -474,6 +474,47 @@ for (const channel of ['chrome', 'msedge']) {
       assert.equal(await page.locator('#outputArea option').textContent(), '読み込み中の入力')
       assert.match(await page.locator('#outputAreas').textContent(), /読み込み中の入力/)
       await page.click('#closeOutput')
+
+      const textId = await page.evaluate(() => {
+        const text = '前面の文字'
+        const front = board.create('text', { x: -100, y: -100, w: 200, h: 160, z: 1,
+          text, rich: { base: initialStyle, box: initialBox,
+            runs: [{ start: 0, end: text.length, style: initialStyle }] } })
+        commitScene({ add: [front] })
+        syncBoard()
+        return front.id
+      })
+      await open(0)
+      assert.equal(await field.inputValue(), '読み込み中の入力')
+      await field.press('Escape')
+      const foregroundText = await point(0, -20)
+      await page.mouse.dblclick(foregroundText.x, foregroundText.y)
+      await page.waitForFunction(id => inlineDraftId === id, textId)
+      assert.equal(await field.isVisible(), false)
+      await page.keyboard.press('Escape')
+      await page.evaluate(id => {
+        selectItems([board.get(id)])
+        resetManualSave(true)
+        syncBoard()
+        window.showSaveFilePicker = async () => ({
+          name: '試験.ofbd',
+          createWritable: async () => ({
+            write: async blob => { window.areaSaveBlob = blob },
+            close: async () => {}
+          })
+        })
+      }, id)
+      await name.fill('')
+      assert.equal(await page.textContent('#saveState'), '未保存')
+      assert.equal(await page.evaluate(() =>
+        !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))), true)
+      await name.press('Control+Shift+s')
+      await page.waitForFunction(() => !ofbdBusy && window.areaSaveBlob)
+      assert.equal(await page.evaluate(async id => {
+        const { candidate } = await decodeOfbd(window.areaSaveBlob)
+        return candidate.get(id).text
+      }, id), '')
+      assert.equal(await page.textContent('#saveState'), '保存済み')
       assert.deepEqual(errors, [])
     } finally {
       await browser.close()

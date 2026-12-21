@@ -266,7 +266,7 @@ function openOutput(mode) {
     byId('outputs').hidePopover()
     return announce('先に編集中の文字・書式を反映してください', { wrap: true })
   }
-  finishAreaNameEdit(true, true)
+  applyAreaNameEdit()
   if (!outputDialog.open) {
     outputFocus = document.activeElement
     outputViewport = outputViewRect()
