@@ -3626,6 +3626,7 @@ async function ofbdRoundtrip(browser, url, dir) {
     await fresh.click('#openBoard')
     await (await chooser).setFiles(path)
     await fresh.waitForFunction(() => !ofbdBusy && byId('status').textContent === 'ボードを開きました')
+    assert.equal(await fresh.textContent('#boardName'), 'roundtrip.ofbd')
     assert.deepEqual(await fresh.evaluate(serial), expected)
     assert.equal(await fresh.evaluate(() => new Set(items.flatMap(i => i.asset ? [i.asset] : [])).size), 1)
     assert.equal(await fresh.evaluate(() => !board.canUndo && !board.canRedo && !selected.size), true)
@@ -3662,6 +3663,7 @@ async function ofbdRoundtrip(browser, url, dir) {
       return true
     })
     assert.equal(failures, true)
+    assert.equal(await fresh.textContent('#boardName'), 'roundtrip.ofbd')
     await page.evaluate(() => { board.undo(); syncBoard() })
     const stable = await page.evaluate(() => [items, [...selected], board.canUndo, board.canRedo])
     assert.deepEqual(stable.slice(2), [true, true])
@@ -3688,6 +3690,7 @@ async function manualSaveTest(browser, url) {
       const verify = window.saveVerify = { events: [], blobs: [], pickers: 0, aborted: 0 }
       document.addEventListener('offboard:manual-saved', ({ detail: { version, method } }) => verify.events.push({ version, method }))
       const handle = {
+        name: 'Meeting-A.ofbd',
         async requestPermission() { return verify.denied ? 'denied' : 'granted' },
         async createWritable() {
           let payload
@@ -3751,8 +3754,11 @@ async function manualSaveTest(browser, url) {
     assert.match(await page.textContent('#status'), /反映/)
     assert.equal(await get('pickers'), 0)
     await page.click('#draw')
-    await save()
+    await save('writeBoardAs')
     await checkStateLayout('保存済み')
+    assert.equal(await page.textContent('#boardName'), 'Meeting-A.ofbd')
+    assert.equal(await page.locator('#boardName').getAttribute('title'), 'Meeting-A.ofbd')
+    assert.equal(await page.evaluate(() => currentOfbdSettings().name), 'サンプルボード')
     assert.equal(await get('pickers'), 1)
     assert.equal(await get('active'), true)
     assert.match(await get('suggestedName'), /\.ofbd$/)
@@ -3819,14 +3825,19 @@ async function manualSaveTest(browser, url) {
     await page.click('#confirmDownload')
     await waitState('未保存')
     assert.deepEqual((await get('events')).at(-1), { version: downloaded, method: 'download' })
+    assert.equal(await page.textContent('#boardName'), 'Meeting-A.ofbd')
 
     await page.evaluate(() => {
       const verify = window.saveVerify
       verify.open = 'cancel'
+      verify.openName = 'Meeting-A.ofbd'
       window.showOpenFilePicker = async () => {
         if (verify.open === 'cancel') throw new DOMException('試験', 'AbortError')
         return [{
-          async getFile() { return verify.open === 'invalid' ? new Blob(['試験']) : verify.blobs[0] },
+          name: verify.openName,
+          async getFile() {
+            return new File([verify.open === 'invalid' ? '試験' : verify.blobs[0]], verify.openName)
+          },
           async requestPermission() { return 'granted' },
           async createWritable() {
             return { async write(blob) { verify.openedWrite = blob }, async close() {}, async abort() {} }
@@ -3841,12 +3852,18 @@ async function manualSaveTest(browser, url) {
       await waitState('未保存')
       assert.match(await page.textContent('#status'), message)
       assert.equal(await page.evaluate(handle => saveHandle === handle, originalHandle), true)
+      assert.equal(await page.textContent('#boardName'), 'Meeting-A.ofbd')
     }
     await set('open', 'valid')
     page.once('dialog', e => e.accept())
     await save('openBoard')
     await waitState('保存済み')
     assert.equal(await page.evaluate(handle => saveHandle === handle, originalHandle), false)
+    assert.equal(await page.textContent('#boardName'), 'Meeting-A.ofbd')
+
+    await set('openName', '定例会議.ofbd')
+    await save('openBoard')
+    await page.waitForFunction(() => !ofbdBusy && byId('boardName').textContent === '定例会議.ofbd')
     await edit('開いたファイルに上書き')
     await save()
     await waitState('保存済み')
@@ -3865,6 +3882,15 @@ async function manualSaveTest(browser, url) {
         el.clientWidth > 0 && el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight),
         `${width}px: 容量不足の警告が欠けずに表示される`)
     }
+
+    page.once('dialog', dialog => dialog.dismiss())
+    await save('newBoard')
+    assert.equal(await page.textContent('#boardName'), '定例会議.ofbd')
+    page.once('dialog', dialog => dialog.accept())
+    await save('newBoard')
+    await page.waitForFunction(() => byId('boardName').textContent === '無題のボード')
+    await save('openSampleBoard')
+    assert.equal(await page.textContent('#boardName'), 'サンプルボード')
   } finally {
     await context.close()
   }

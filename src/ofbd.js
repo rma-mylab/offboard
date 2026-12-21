@@ -7,6 +7,8 @@ const ofbdPreviewWidth = 512
 const ofbdPreviewHeight = 320
 let ofbdBusy = false
 let saveHandle, pendingDownload, cleanVersion, saved, saveDocumentId
+const boardNameLabel = byId('boardName')
+let storedBoardName = boardNameLabel.textContent
 
 async function ofbdEntry(entries, path, max) {
   const entry = entries.get(path)
@@ -125,9 +127,14 @@ async function decodeOfbd(file) {
 
 function currentOfbdSettings() {
   return {
-    name: byId('boardName').textContent, background: byId('background').value,
+    name: storedBoardName, background: byId('background').value,
     guide: byId('guide').value, view: { ...camera.view }
   }
+}
+function showBoardName(fileName) {
+  const name = fileName || storedBoardName
+  boardNameLabel.textContent = name
+  boardNameLabel.title = name
 }
 function canReplaceBoard() {
   return !ofbdBusy && !importingImages && !motion && !gesture && !drag && !composing
@@ -135,7 +142,7 @@ function canReplaceBoard() {
 function confirmBoardReplacement(action) {
   return !hasUnsavedChanges() || confirm('未保存の変更があります。' + action + '現在の内容を置き換えますか？')
 }
-function finishBoardReplacement(settings, { handle = null, fromFile = false, restoring = false } = {}) {
+function finishBoardReplacement(settings, { handle = null, fileName, fromFile = false, restoring = false } = {}) {
   finishWheel()
   selected.clear()
   clipboard = []
@@ -145,7 +152,8 @@ function finishBoardReplacement(settings, { handle = null, fromFile = false, res
   camera.past.length = 0
   camera.future.length = 0
   camera.view = settings.view
-  byId('boardName').textContent = settings.name
+  storedBoardName = settings.name
+  showBoardName(fileName)
   byId('background').value = settings.background
   byId('guide').value = settings.guide
   resetManualSave(fromFile)
@@ -191,7 +199,7 @@ async function openOfbd(file, handle = null, restore = null) {
     }
     for (const [asset, bitmap] of loaded.bitmaps) imageBitmaps.set(asset, bitmap)
     loaded.bitmaps.clear()
-    finishBoardReplacement(loaded.settings, { handle, fromFile: !restore, restoring: !!restore })
+    finishBoardReplacement(loaded.settings, { handle, fileName: file.name, fromFile: !restore, restoring: !!restore })
     if (restore) await restore()
     announce(restore ? 'ボードを復元しました' : 'ボードを開きました')
     return true
@@ -297,6 +305,7 @@ async function saveOfbd(mode) {
       return
     }
     saveHandle = handle
+    showBoardName(handle.name)
     savedVersion(version, 'direct', file, handle.name || name)
     announce(hasUnsavedChanges() ? '保存しました。後から行った変更は未保存です' : 'ボードを保存しました')
   } catch (error) {
