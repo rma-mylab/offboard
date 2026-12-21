@@ -418,6 +418,33 @@ function layoutText(c,i,draw,editing) {
   c.restore()
   return layout.height
 }
+
+function textRunHit(c, run, x) {
+  if (x < 0 || x > run.w) return false
+  if (run.s.marker || run.s.underline || run.s.strike) return true
+  if (!run.segment.trim()) return false
+  const gaps = [...run.segment.matchAll(/\s+/gu)]
+  if (!gaps.length) return true
+  c.save()
+  c.font = run.font
+  let lo = 0, hi = gaps.length
+  let inGap = false
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2)
+    const gap = gaps[mid]
+    const left = c.measureText(run.segment.slice(0, gap.index)).width
+    const right = c.measureText(run.segment.slice(0, gap.index + gap[0].length)).width
+    if (x < left) hi = mid
+    else if (x >= right) lo = mid + 1
+    else {
+      inGap = true
+      break
+    }
+  }
+  c.restore()
+  return !inGap
+}
+
 input.onpaste=e=>{
   e.preventDefault()
   if(composing) return

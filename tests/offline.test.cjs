@@ -493,6 +493,16 @@ for (const channel of ['chrome', 'msedge']) {
       assert.equal(await field.isVisible(), false)
       await page.keyboard.press('Escape')
       await page.evaluate(id => {
+        const front = board.get(id)
+        const text = '左          右'
+        commitScene({ update: [{ ...front, y: -104, h: 60, text, rich: { ...front.rich,
+          runs: [{ start: 0, end: text.length, style: initialStyle }] } }] })
+        syncBoard()
+      }, textId)
+      await open(0)
+      assert.equal(await field.inputValue(), '読み込み中の入力')
+      await field.press('Escape')
+      await page.evaluate(id => {
         selectItems([board.get(id)])
         resetManualSave(true)
         syncBoard()
