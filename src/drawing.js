@@ -91,13 +91,19 @@ function drawShape(c,i,zoom,chosen,hot) {
   c.restore()
 }
 
-function shapeHit(i,p) {
+function shapeHit(i,p,edgeOnly=false) {
+  const open = linear(i.kind)
+  const lineWidth = i.format.weight + 8 / camera.view.zoom
+  const margin = lineWidth / 2
+  if (!open && (p.x < i.x - margin || p.x > i.x + i.w + margin ||
+      p.y < i.y - margin || p.y > i.y + i.h + margin)) return false
   const path=outline(i)
   ctx.save()
   ctx.resetTransform()
-  ctx.lineWidth=i.format.weight+8/camera.view.zoom
+  ctx.lineWidth=lineWidth
   ctx.lineCap='round'
-  const hit=ctx.isPointInStroke(path,p.x,p.y)||(!linear(i.kind)&&ctx.isPointInPath(path,p.x,p.y))
+  if (!open) ctx.lineJoin='round'
+  const hit=ctx.isPointInStroke(path,p.x,p.y)||(!edgeOnly&&!open&&ctx.isPointInPath(path,p.x,p.y))
   ctx.restore()
   return hit
 }

@@ -322,6 +322,98 @@ async function reloadSample(page) {
 }
 
 for (const channel of ['chrome', 'msedge']) {
+  test(channel + ' 図形の縁をホバーしてサイズを変更する', async () => {
+    const browser = await chromium.launch({ channel, headless: true })
+    try {
+      const page = await browser.newPage({ offline: true, viewport: { width: 1280, height: 780 } })
+      await page.goto(pathToFileURL(join(process.cwd(), 'dist/offboard.html')).href)
+      await page.waitForFunction(() => recoveryReady)
+      const { rectangle, ellipse, connector } = await page.evaluate(() => {
+        const shape = (kind, x, y, angle, z) => board.create('drawing', {
+          kind, x, y, w: 100, h: 80, angle, z, format: { ...defaults, radius: 0 },
+          points: [{ x, y }, { x: x + 100, y: y + 80 }]
+        })
+        const rectangle = shape('R', -180, -80, 0, 0)
+        const ellipse = shape('O', 40, -100, 90, 1)
+        const connector = board.create('connector', {
+          kind: 'L', x: -80, y: -40, w: 0, h: 120, z: 2, format: defaults,
+          points: [{ x: -80, y: -40 }, { x: -80, y: 80 }],
+          start: { targetId: rectangle.id, side: 'right' }
+        })
+        board.load([rectangle, ellipse, connector])
+        syncBoard()
+        return { rectangle: rectangle.id, ellipse: ellipse.id, connector: connector.id }
+      })
+      const surface = page.locator('main > canvas')
+      const position = (x, y) => page.evaluate(({ x, y }) => {
+        const rect = canvas.getBoundingClientRect()
+        return { x: rect.left + width / 2 + x * camera.view.zoom, y: rect.top + height / 2 + y * camera.view.zoom }
+      }, { x, y })
+      const move = async (x, y) => {
+        const point = await position(x, y)
+        await page.mouse.move(point.x, point.y)
+      }
+      const cursor = () => surface.evaluate(element => getComputedStyle(element).cursor)
+      const geometry = id => page.evaluate(id => {
+        const { x, y, w, h } = board.get(id)
+        return [x, y, w, h].map(Math.round)
+      }, id)
+      const resizeDrag = async (from, to) => {
+        await move(...from)
+        await page.mouse.down()
+        await move(...to)
+        await page.mouse.up()
+      }
+
+      await move(-130, -40)
+      assert.equal(await cursor(), 'auto')
+      await move(-180, -40)
+      assert.equal(await cursor(), 'ew-resize')
+      assert.equal(await page.evaluate(() => selected.size), 0)
+      await page.waitForFunction(() => {
+        const x = Math.floor(width / 2 - 180), y = Math.floor(height / 2 - 40)
+        return ctx.getImageData(x, y, 1, 1).data.slice(0, 3).every(value => value === 255)
+      })
+      await move(-200, -40)
+      assert.equal(await cursor(), 'auto')
+      // Avoid the connector at the right midpoint, and resize from a corner.
+      await move(-80, -80)
+      assert.equal(await cursor(), 'nesw-resize')
+      await resizeDrag([-80, -80], [-50, -100])
+      assert.deepEqual(await geometry(rectangle), [-180, -100, 130, 100])
+      assert.deepEqual(await page.evaluate(id => board.get(id).points, rectangle),
+        [{ x: -180, y: -100 }, { x: -50, y: 0 }])
+      assert.deepEqual(await page.evaluate(id => board.get(id).points[0], connector), { x: -50, y: -50 })
+      await page.click('#undo')
+      assert.deepEqual(await geometry(rectangle), [-180, -80, 100, 80])
+      assert.deepEqual(await page.evaluate(id => board.get(id).points[0], connector), { x: -80, y: -40 })
+      await page.click('#redo')
+      assert.deepEqual(await geometry(rectangle), [-180, -100, 130, 100])
+      await resizeDrag([-125, -50], [-110, -40])
+      assert.deepEqual(await geometry(rectangle), [-165, -90, 130, 100])
+
+      await page.evaluate(() => navigate({ ...camera.view, zoom: 2 }))
+      await move(90, -10) // The local right side of the 90°-rotated ellipse.
+      assert.equal(await cursor(), 'ns-resize')
+      await page.mouse.down()
+      await move(90, 10)
+      assert.deepEqual(await geometry(ellipse), [40, -100, 100, 80])
+      await page.keyboard.press('Escape')
+      await page.mouse.up()
+      assert.deepEqual(await geometry(ellipse), [40, -100, 100, 80])
+      await resizeDrag([90, -10], [90, 10])
+      assert.deepEqual(await geometry(ellipse), [30, -90, 120, 80])
+
+      await page.evaluate(() => command('position'))
+      await move(90, 9)
+      assert.equal(await cursor(), 'auto')
+      await resizeDrag([90, 10], [90, 30])
+      assert.deepEqual(await geometry(ellipse), [30, -90, 120, 80])
+    } finally {
+      await browser.close()
+    }
+  })
+
   test(channel + ' 初回の編集パネルと詳細な描画設定', async () => {
     const browser = await chromium.launch({ channel, headless: true })
     try {

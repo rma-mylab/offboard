@@ -344,8 +344,66 @@ function resizeGrips(i) {
   if (i.type==='connector') return i.points.map(p=>turn(i,p))
   return []
 }
+let shapeGrip
+function setShapeGrip(grip = null) {
+  if (!grip && !shapeGrip) return
+  shapeGrip = grip
+  const cursor = (motion?.shapeResize || grip)?.cursor
+  if (cursor) canvas.style.setProperty('--shape-resize-cursor', cursor)
+  else canvas.style.removeProperty('--shape-resize-cursor')
+  refresh()
+}
+function shapeGripAt(e, hit) {
+  if (e.pointerType !== 'mouse' || tool !== 'V' || !inlineEditor.hidden ||
+      e.shiftKey || e.ctrlKey || e.metaKey || canvas.classList.contains('pan')) return null
+  if (hit === undefined) hit = hitAt(e)
+  if (!hit?.kind || linear(hit.kind) || hit.locked || motionLocked(hit) ||
+      hit.groupId && !e.altKey && !selected.has(hit.id)) return null
+
+  const p = cursorPoint(e), zoom = camera.view.zoom, list = objects()
+  if (list.length === 1 && !motionLocked(list[0]) &&
+      [handle(list[0]), ...resizeGrips(list[0])].some(q => distance(q, p) * zoom < 10)) return null
+  const local = turn(hit, p, -1)
+  if (!shapeHit(hit, local, true)) return null
+  const { x, y, w, h } = hit
+  const u = w ? (local.x - x) / w * 2 - 1 : Math.sign(local.x - x) || 1
+  const v = h ? (local.y - y) / h * 2 - 1 : Math.sign(local.y - y) || 1
+  const corner = 10 / zoom
+  // Ellipses and polygons use sectors of their outline. Rectangular sides
+  // stay single-axis except in a screen-sized area near the corners.
+  const rectangular = hit.kind === 'R' || hit.kind === 'round' || !w || !h
+  const diagonalSlope = Math.tan(Math.PI / 8)
+  const nearSide = rectangular ? w / 2 - Math.abs(local.x - x - w / 2) <= corner : Math.abs(u) >= Math.abs(v) * diagonalSlope
+  const nearEnd = rectangular ? h / 2 - Math.abs(local.y - y - h / 2) <= corner : Math.abs(v) >= Math.abs(u) * diagonalSlope
+  const horizontal = nearSide || !nearEnd && Math.abs(u) >= Math.abs(v) ? Math.sign(u) : 0
+  const vertical = nearEnd || !nearSide && Math.abs(v) > Math.abs(u) ? Math.sign(v) : 0
+  if (!horizontal && !vertical) return null
+  const angle = Math.atan2(vertical, horizontal) + radians(hit)
+  const cursors = ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize']
+  const direction = Math.round(angle / (Math.PI / 4))
+  return { item: hit, point: p, horizontal, vertical, cursor: cursors[(direction % 4 + 4) % 4] }
+}
+function resizeShape(i, grip, from, to) {
+  const start = turn(i, from, -1), end = turn(i, to, -1)
+  const { horizontal, vertical } = grip
+  const w = Math.max(Math.min(1, i.w), i.w + horizontal * (end.x - start.x))
+  const h = Math.max(Math.min(1, i.h), i.h + vertical * (end.y - start.y))
+  // Move the center in the original local axes so the opposite side stays fixed.
+  const c = centerOf(i)
+  const next = turn(i, { x: c.x + horizontal * (w - i.w) / 2, y: c.y + vertical * (h - i.h) / 2 })
+  return transform(i, { x: next.x - w / 2, y: next.y - h / 2, w, h })
+}
 function startMotion(e,hit) {
   const p=cursorPoint(e), list=objects()
+  const shapeResize = shapeGripAt(e, hit)
+  if (shapeResize) {
+    selectItems([hit])
+    motion = { id: e.pointerId, p, hit, shapeResize }
+    setShapeGrip(shapeResize)
+    canvas.setPointerCapture(e.pointerId)
+    return
+  }
+  setShapeGrip()
   if(hit&&!selected.has(hit.id)&&!e.altKey) hit=rootOf(hit)
   const single=list.length===1&&!motionLocked(list[0])&&list[0]
   const endpoint=single?.type==='connector'?single.points.findIndex(q=>distance(turn(single,q),p)*camera.view.zoom<9):-1
@@ -371,7 +429,9 @@ function moveMotion(e) {
   if(!m.active&&distance(m.p,p)*camera.view.zoom<3) return
   m.active=true
   let x=p.x-m.p.x,y=p.y-m.p.y
-  if(m.sizing) {
+  if (m.shapeResize) {
+    m.update = [resizeShape(m.hit, m.shapeResize, m.p, p)]
+  } else if(m.sizing) {
     m.copy=false
     const i=m.list[0],q=turn(i,p,-1)
     let n
@@ -415,6 +475,7 @@ function stopMotion(cancel) {
   if(!m) return
   hints=[]
   motion=null
+  setShapeGrip()
   canvas.releasePointerCapture(m.id)
   if(!cancel&&!m.active&&m.area) {
     if(!m.shift||!selected.delete(m.area.id)) selected.add(m.area.id)
@@ -458,6 +519,19 @@ function overlay() {
     }
   }
   const dots=hints.slice()
+  const grip = motion?.shapeResize || shapeGrip
+  if (grip && !drag && !wheelStart && inlineEditor.hidden && !canvas.classList.contains('pan')) {
+    const n = motion?.update?.[0]
+    const { item, point, horizontal, vertical } = grip
+    const local = turn(item, point, -1)
+    const p = n ? turn(item, {
+      x: local.x + horizontal * (n.w - item.w),
+      y: local.y + vertical * (n.h - item.h)
+    }) : point
+    ctx.fillStyle = 'white'
+    ctx.fillRect(p.x - 4/zoom, p.y - 4/zoom, 8/zoom, 8/zoom)
+    ctx.strokeRect(p.x - 4/zoom, p.y - 4/zoom, 8/zoom, 8/zoom)
+  }
   if(!motion&&list.length===1&&!motionLocked(list[0]))
     dots.push(...resizeGrips(list[0]))
   for(const p of dots) {

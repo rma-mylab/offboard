@@ -65,6 +65,7 @@ function refresh() {
 
 function resize() {
   closeContext()
+  if (!motion?.shapeResize) setShapeGrip()
   const rect = canvas.getBoundingClientRect()
   width = rect.width
   height = rect.height
@@ -88,6 +89,7 @@ function navigate(target) {
   if (!target || gesture || drag) return
   finishWheel()
   closeContext()
+  setShapeGrip()
   const start = camera.view
   camera.view = target
   camera.commit(start)
@@ -107,6 +109,7 @@ for (const id of ['back', 'next']) {
   byId(id).onclick = () => {
     if (drag) return
     finishWheel()
+    setShapeGrip()
     camera.travel(id === 'next')
     refresh()
   }
@@ -116,6 +119,7 @@ canvas.addEventListener('wheel', event => {
   event.preventDefault()
   closeContext()
   if (motion || gesture || drag || !event.deltaY) return
+  setShapeGrip()
   const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1
   const target = zoomAt(camera.view, event.offsetX - width / 2, event.offsetY - height / 2,
     Math.exp(-event.deltaY * unit * .002))
@@ -161,6 +165,7 @@ window.addEventListener('blur', () => {
   canvas.classList.remove('pan')
   finishDrawing(true)
   stopMotion(true)
+  setShapeGrip()
   endDrag(true)
   finishWheel()
 })
@@ -174,6 +179,7 @@ canvas.onpointerdown = e => {
   if (beginTextSelection(e)) return
   if (!right) canvas.focus({ preventScroll: true })
   if (right || tool === 'H' || e.button === 1 || canvas.classList.contains('pan')) {
+    setShapeGrip()
     drag = { id: e.pointerId, start: camera.view, x: e.clientX, y: e.clientY, right, started: !right }
     canvas.setPointerCapture(e.pointerId)
     if (!right) canvas.classList.add('drag')
@@ -196,6 +202,14 @@ canvas.onpointermove = e => {
   canvas.classList.toggle('text-select', !drag && !motion && overInlineText(e))
   if(motion?.id===e.pointerId) return moveMotion(e)
   if (!drag && (gesture || tool === 'E')) return moveDrawing(e)
+  if (!drag && !motion && !wheelStart && !e.buttons) {
+    const grip = shapeGripAt(e)
+    setShapeGrip(grip)
+    if (grip) {
+      hints = []
+      return
+    }
+  }
   if(!drag&&['L','A','both'].includes(byId('kind').value)) {
     snap(cursorPoint(e))
     return refresh()
@@ -204,10 +218,21 @@ canvas.onpointermove = e => {
   if (drag.right && !(e.buttons & 2)) return endDrag(false)
   movePan(e)
 }
-canvas.onpointerleave = () => { hover = null; hints=[]; refresh() }
+canvas.onpointerleave = () => {
+  if (!motion?.shapeResize) setShapeGrip()
+  hover = null
+  hints = []
+  refresh()
+}
 canvas.onpointerup = e => {
   if (endTextSelection(e)) return
-  if(motion?.id===e.pointerId) { moveMotion(e); stopMotion(false) }
+  if (motion?.id === e.pointerId) {
+    const resizingShape = motion.shapeResize
+    moveMotion(e)
+    stopMotion(false)
+    if (resizingShape && e.offsetX >= 0 && e.offsetX < width && e.offsetY >= 0 && e.offsetY < height)
+      setShapeGrip(shapeGripAt(e))
+  }
   if (gesture?.id === e.pointerId) {
     moveDrawing(e)
     finishDrawing(false)
