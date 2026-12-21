@@ -453,7 +453,11 @@ byId('showTextFormatting').onclick = () => openPanelText(input.disabled ? byId('
 canvas.ondblclick = e => {
   if (tool !== 'V') return
   const child=hitAt(e,true)
-  if (isArea(child) && areaHeadingHit(child, turn(child, cursorPoint(e), -1))) return beginAreaNameEdit(child)
+  if (isArea(child)) {
+    const heading = visibleAreaHeading(cursorPoint(e))
+    if (heading) beginAreaNameEdit(heading)
+    return
+  }
   if(child?.groupId) {
     selectItems([child])
     refresh()
@@ -623,7 +627,6 @@ window.addEventListener('keydown', e => {
   if (!e.defaultPrevented && !composing && !e.isComposing && e.keyCode !== 229 &&
     (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
     e.preventDefault()
-    finishAreaNameEdit(true, true)
     saveOfbd(e.shiftKey ? 'new' : 'write')
     return
   }

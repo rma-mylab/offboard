@@ -411,6 +411,69 @@ for (const channel of ['chrome', 'msedge']) {
       assert.equal((await record()).text, '参考資料')
       await align.selectOption('center')
       assert.equal(Object.hasOwn(await record(), 'headingAlign'), false)
+
+      const frontId = await page.evaluate(() => {
+        const front = board.create('area', { x: -45, y: -95, w: 90, h: 60, z: 1, text: '' })
+        commitScene({ add: [front] })
+        syncBoard()
+        return front.id
+      })
+      await open(0)
+      assert.equal(await field.inputValue(), '参考資料')
+      await field.press('Escape')
+      await page.evaluate(id => {
+        commitScene({ update: [{ ...board.get(id), transparency: 0 }] })
+        syncBoard()
+      }, frontId)
+      const covered = await point(0, -74)
+      await page.mouse.dblclick(covered.x, covered.y)
+      assert.equal(await field.isVisible(), false)
+      await page.evaluate(id => {
+        commitScene({ remove: [id] })
+        syncBoard()
+        resetManualSave(true)
+        showSaveState()
+      }, frontId)
+
+      await open(0)
+      await field.fill('編集中')
+      assert.equal(await page.textContent('#saveState'), '未保存')
+      const warning = page.waitForEvent('dialog', { timeout: 5000 })
+      await page.evaluate(() => { setTimeout(() => location.reload(), 0) })
+      const confirmation = await warning
+      assert.equal(confirmation.type(), 'beforeunload')
+      await confirmation.dismiss()
+      assert.equal(await field.inputValue(), '編集中')
+      await field.press('Escape')
+      await page.waitForFunction(() => byId('saveState').textContent === '保存済み')
+
+      await page.evaluate(async () => {
+        const file = await encodeOfbd([], currentOfbdSettings())
+        const decode = decodeOfbd
+        decodeOfbd = async file => {
+          await new Promise(resolve => { window.releaseAreaOpen = resolve })
+          return decode(file)
+        }
+        window.pendingAreaOpen = openOfbd(file).finally(() => { decodeOfbd = decode })
+      })
+      await open(0)
+      await field.fill('読み込み中の入力')
+      const loaded = await page.evaluate(() => {
+        window.releaseAreaOpen()
+        return window.pendingAreaOpen
+      })
+      assert.equal(loaded, undefined)
+      assert.match(await page.textContent('#status'), /読み込み中に操作/)
+      assert.equal((await record()).text, '参考資料')
+      assert.equal(await field.inputValue(), '読み込み中の入力')
+
+      await field.press('Control+p')
+      await page.locator('#outputDialog').waitFor()
+      await page.selectOption('#outputScope', 'area')
+      assert.equal((await record()).text, '読み込み中の入力')
+      assert.equal(await page.locator('#outputArea option').textContent(), '読み込み中の入力')
+      assert.match(await page.locator('#outputAreas').textContent(), /読み込み中の入力/)
+      await page.click('#closeOutput')
       assert.deepEqual(errors, [])
     } finally {
       await browser.close()

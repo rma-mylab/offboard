@@ -66,6 +66,7 @@ function configurePresentation() {
     announce('起動処理が完了してから発表できます。')
     return
   }
+  finishAreaNameEdit(true, true)
   closeContext()
   finishWheel()
   if (presentationDocument !== saveDocumentId) {

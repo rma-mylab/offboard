@@ -280,16 +280,18 @@ function discardAndRestart() {
   const id = saveDocumentId
   const version = manualSaveVersion()
   const draft = draftChange
+  const nameChange = areaNameChange
   ofbdBusy = true
   queueStorage(() => storageTransaction(['recovery'], 'readwrite', store => storageResult(store.delete(id))))
     .then(() => {
       ofbdBusy = false
-      if (version !== manualSaveVersion() || draft !== draftChange) {
+      if (version !== manualSaveVersion() || draft !== draftChange || nameChange !== areaNameChange) {
         observeRecovery()
         return announce('操作中に編集されたため、ボードを開いたままにしました')
       }
       cleanVersion = version
       draftEdited = false
+      finishAreaNameEdit(false)
       location.reload()
     })
     .catch(error => {

@@ -22,8 +22,23 @@ function areaHeadingHit(area, point) {
   return point.x >= left && point.x <= left + textWidth
 }
 
+function visibleAreaHeading(point) {
+  for (const area of areas().reverse()) {
+    const local = turn(area, point, -1)
+    if (areaHeadingHit(area, local)) return area
+    if (area.transparency === 0 && local.x >= area.x && local.x <= area.x + area.w &&
+        local.y >= area.y && local.y <= area.y + area.h) return
+  }
+}
+
 const areaNameInput = document.getElementById('areaNameInput')
-let areaNameTarget
+let areaNameTarget, areaNameChange = 0
+
+function hasAreaNameDraft() {
+  if (!areaNameTarget) return false
+  const area = board.get(areaNameTarget)
+  return isArea(area) && areaNameInput.value.trim() !== (area.text ?? '')
+}
 
 function positionAreaNameEditor() {
   if (!areaNameTarget) return
@@ -61,13 +76,18 @@ function beginAreaNameEdit(area) {
 function finishAreaNameEdit(apply, restoreFocus = false) {
   if (!areaNameTarget) return
   const area = board.get(areaNameTarget)
+  const value = areaNameInput.value.trim()
   areaNameTarget = undefined
   areaNameInput.hidden = true
-  if (apply && isArea(area) && !fullyLocked(area)) updateAreaField(area, 'text', areaNameInput.value.trim())
+  if (apply && isArea(area) && !fullyLocked(area)) updateAreaField(area, 'text', value)
   if (restoreFocus) canvas.focus({ preventScroll: true })
   refresh()
 }
 
+areaNameInput.addEventListener('input', () => {
+  areaNameChange++
+  showSaveState()
+})
 areaNameInput.addEventListener('blur', () => finishAreaNameEdit(true))
 areaNameInput.addEventListener('keydown', event => {
   if (composing || event.isComposing || event.keyCode === 229) return

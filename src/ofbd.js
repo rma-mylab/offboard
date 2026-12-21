@@ -144,6 +144,7 @@ function confirmBoardReplacement(action) {
 }
 function finishBoardReplacement(settings, { handle = null, fileName, fromFile = false, restoring = false, memoId = null } = {}) {
   finishWheel()
+  finishAreaNameEdit(false)
   selected.clear()
   clipboard = []
   lastSticky = null
@@ -182,11 +183,13 @@ async function openOfbd(file, handle = null, restore = null) {
   const before = items
   const beforeText = input.value
   const beforeDraft = draftChange
+  const beforeAreaName = areaNameChange
   const beforeSettings = JSON.stringify(currentOfbdSettings())
   let loaded
   try {
     loaded = await decodeOfbd(file)
-    ofbdCheck(before === items && beforeText === input.value && beforeDraft === draftChange && beforeSettings === JSON.stringify(currentOfbdSettings()) &&
+    ofbdCheck(before === items && beforeText === input.value && beforeDraft === draftChange &&
+      beforeAreaName === areaNameChange && beforeSettings === JSON.stringify(currentOfbdSettings()) &&
       !importingImages && !motion && !gesture && !drag && !composing,
     '読み込み中に操作が行われました。操作を終えてから開き直してください')
     if (!confirmBoardReplacement('ボードを開いて')) return
@@ -218,7 +221,7 @@ function manualSaveVersion(settings = currentOfbdSettings()) {
   return JSON.stringify([saveDocumentId, board.revision, settings])
 }
 function hasUnsavedChanges() {
-  return cleanVersion !== manualSaveVersion() || draftEdited
+  return cleanVersion !== manualSaveVersion() || draftEdited || hasAreaNameDraft()
 }
 function showSaveState() {
   const state = ofbdBusy ? '処理中' : !saved || hasUnsavedChanges() ? '未保存' : '保存済み'
@@ -264,6 +267,7 @@ async function saveOfbd(mode) {
       byId('downloadConfirmation').open || byId('storageDialog').open) return
   byId('files').hidePopover()
   if (draftEdited) return announce('先に編集中の文字・書式を反映してください')
+  finishAreaNameEdit(true, true)
   finishWheel()
   ofbdBusy = true
   showSaveState()
