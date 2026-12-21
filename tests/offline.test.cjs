@@ -496,12 +496,17 @@ for (const channel of ['chrome', 'msedge']) {
         const front = board.get(id)
         const text = '左          右'
         commitScene({ update: [{ ...front, y: -104, h: 60, text, rich: { ...front.rich,
-          runs: [{ start: 0, end: text.length, style: initialStyle }] } }] })
+          runs: [{ start: 0, end: text.length, style: { ...initialStyle, underline: true } }] } }] })
         syncBoard()
       }, textId)
       await open(0)
       assert.equal(await field.inputValue(), '読み込み中の入力')
       await field.press('Escape')
+      const underline = await point(0, -65)
+      await page.mouse.dblclick(underline.x, underline.y)
+      await page.waitForFunction(id => inlineDraftId === id, textId)
+      assert.equal(await field.isVisible(), false)
+      await page.keyboard.press('Escape')
       await page.evaluate(id => {
         selectItems([board.get(id)])
         resetManualSave(true)

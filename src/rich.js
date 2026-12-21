@@ -419,9 +419,15 @@ function layoutText(c,i,draw,editing) {
   return layout.height
 }
 
-function textRunHit(c, run, x) {
+function textRunHit(c, run, x, y, lineHeight) {
   if (x < 0 || x > run.w) return false
-  if (run.s.marker || run.s.underline || run.s.strike) return true
+  if (run.s.marker && y >= 0 && y <= lineHeight) return true
+  const mid = lineHeight / 2
+  const underline = mid + run.s.size * .48
+  const margin = .5 / camera.view.zoom
+  if ((run.s.underline && y >= underline - margin && y <= underline + 1 + margin) ||
+      (run.s.strike && y >= mid - margin && y <= mid + 1 + margin)) return true
+  if (y < 0 || y > lineHeight) return false
   if (!run.segment.trim()) return false
   const gaps = [...run.segment.matchAll(/\s+/gu)]
   if (!gaps.length) return true

@@ -193,8 +193,8 @@ function visibleAreaHeading(point) {
       if (item.type !== 'text') return
       if (item.text && item.rich) {
         const { lines } = textLayout(ctx, item)
-        if (lines.some(line => local.y >= line.y && local.y <= line.y + line.h &&
-            line.glyphs.some(run => textRunHit(ctx, run, local.x - line.x - run.x)))) return
+        if (lines.some(line => line.glyphs.some(run =>
+          textRunHit(ctx, run, local.x - line.x - run.x, local.y - line.y, line.h)))) return
       }
     }
   }
