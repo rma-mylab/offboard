@@ -64,7 +64,7 @@ function outputJobs() {
   if (scope === 'selected' && !records.length || scope === 'region' && !outputRegion) return []
   const region = scope === 'view' ? outputViewport :
     { rect: scope === 'region' ? outputRegion : records.length ? outputBounds(records) : outputViewport.rect, scale: 1 }
-  return [{ name: byId('boardName').textContent, records, ...region }]
+  return [{ name: storedBoardName, records, ...region }]
 }
 
 function outputOptions() {
@@ -359,7 +359,7 @@ async function createOutputPng(job, size, options) {
 }
 
 async function saveOutputPng(jobs, sizes, options) {
-  const base = safeOutputName(byId('boardName').textContent)
+  const base = safeOutputName(storedBoardName)
   if (byId('outputScope').value !== 'batch') {
     const file = await createOutputPng(jobs[0], sizes[0], options)
     downloadFile({ file, name: (jobs[0].id ? safeOutputName(jobs[0].name) : base) + '.png' })
