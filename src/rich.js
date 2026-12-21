@@ -419,36 +419,20 @@ function layoutText(c,i,draw,editing) {
   return layout.height
 }
 
-function textRunHit(c, run, x, y, lineHeight) {
-  if (x < 0 || x > run.w) return false
-  if (run.s.marker && y >= 0 && y <= lineHeight) return true
-  const mid = lineHeight / 2
-  const underline = mid + run.s.size * .48
-  const margin = .5 / camera.view.zoom
-  if ((run.s.underline && y >= underline - margin && y <= underline + 1 + margin) ||
-      (run.s.strike && y >= mid - margin && y <= mid + 1 + margin)) return true
-  if (y < 0 || y > lineHeight) return false
-  if (!run.segment.trim()) return false
-  const gaps = [...run.segment.matchAll(/\s+/gu)]
-  if (!gaps.length) return true
-  c.save()
-  c.font = run.font
-  let lo = 0, hi = gaps.length
-  let inGap = false
-  while (lo < hi) {
-    const mid = Math.floor((lo + hi) / 2)
-    const gap = gaps[mid]
-    const left = c.measureText(run.segment.slice(0, gap.index)).width
-    const right = c.measureText(run.segment.slice(0, gap.index + gap[0].length)).width
-    if (x < left) hi = mid
-    else if (x >= right) lo = mid + 1
-    else {
-      inGap = true
-      break
-    }
-  }
-  c.restore()
-  return !inGap
+const textHitSurface = document.createElement('canvas')
+textHitSurface.width = textHitSurface.height = 1
+const textHitContext = textHitSurface.getContext('2d', { willReadFrequently: true })
+
+function visibleTextHit(item, point) {
+  if (!item.text || !item.rich) return false
+  const zoom = camera.view.zoom
+  const c = textHitContext
+  c.resetTransform()
+  c.clearRect(0, 0, 1, 1)
+  // 描画と同じ処理で、クリックされた画面上の1ピクセルを判定する。
+  c.setTransform(zoom, 0, 0, zoom, .5 - point.x * zoom, .5 - point.y * zoom)
+  layoutText(c, item, true)
+  return c.getImageData(0, 0, 1, 1).data[3] > 0
 }
 
 input.onpaste=e=>{

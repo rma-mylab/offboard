@@ -189,14 +189,7 @@ function visibleAreaHeading(point) {
     } else if (item.kind) {
       if (shapeHit(item, local) ||
           (linear(item.kind) && item.text && item.rich && textLabelHit(textLayout(ctx, item), local))) return
-    } else if (inside) {
-      if (item.type !== 'text') return
-      if (item.text && item.rich) {
-        const { lines } = textLayout(ctx, item)
-        if (lines.some(line => line.glyphs.some(run =>
-          textRunHit(ctx, run, local.x - line.x - run.x, local.y - line.y, line.h)))) return
-      }
-    }
+    } else if (inside && (item.type !== 'text' || visibleTextHit(item, local))) return
   }
 }
 
