@@ -420,19 +420,22 @@ function layoutText(c,i,draw,editing) {
 }
 
 const textHitSurface = document.createElement('canvas')
-textHitSurface.width = textHitSurface.height = 1
-const textHitContext = textHitSurface.getContext('2d', { willReadFrequently: true })
+const textHitContext = textHitSurface.getContext('2d', { willReadFrequently: false })
 
-function visibleTextHit(item, point) {
+function visibleTextHit(item, pointer) {
   if (!item.text || !item.rich) return false
-  const zoom = camera.view.zoom
+  const density = canvasDensity()
+  const x = Math.floor(pointer.offsetX * density)
+  const y = Math.floor(pointer.offsetY * density)
   const c = textHitContext
+  if (textHitSurface.width !== canvas.width) textHitSurface.width = canvas.width
+  if (textHitSurface.height !== canvas.height) textHitSurface.height = canvas.height
   c.resetTransform()
-  c.clearRect(0, 0, 1, 1)
-  // 描画と同じ処理で、クリックされた画面上の1ピクセルを判定する。
-  c.setTransform(zoom, 0, 0, zoom, .5 - point.x * zoom, .5 - point.y * zoom)
-  layoutText(c, item, true)
-  return c.getImageData(0, 0, 1, 1).data[3] > 0
+  c.clearRect(x, y, 1, 1)
+  // メインキャンバスと同じ画素グリッドで前面の文字だけを描く。
+  c.setTransform(density, 0, 0, density, 0, 0)
+  paint(c, [item], camera.view, width, height, { background: null })
+  return c.getImageData(x, y, 1, 1).data[3] > 0
 }
 
 input.onpaste=e=>{

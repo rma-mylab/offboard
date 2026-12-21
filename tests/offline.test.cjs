@@ -326,6 +326,7 @@ for (const channel of ['chrome', 'msedge']) {
     const browser = await chromium.launch({ channel, headless: true })
     try {
       const page = await browser.newPage({ offline: true, viewport: { width: 1280, height: 780 } })
+      page.setDefaultTimeout(5000)
       const errors = []
       page.on('pageerror', error => errors.push(error.message))
       await page.goto(pathToFileURL(join(process.cwd(), 'dist/offboard.html')).href)
@@ -473,7 +474,11 @@ for (const channel of ['chrome', 'msedge']) {
       assert.equal((await record()).text, '読み込み中の入力')
       assert.equal(await page.locator('#outputArea option').textContent(), '読み込み中の入力')
       assert.match(await page.locator('#outputAreas').textContent(), /読み込み中の入力/)
+      await page.evaluate(() => {
+        window.outputClosed = new Promise(resolve => outputDialog.addEventListener('close', resolve, { once: true }))
+      })
       await page.click('#closeOutput')
+      await page.evaluate(() => window.outputClosed.then(() => {}))
 
       const textId = await page.evaluate(() => {
         const text = '前面の文字'
@@ -484,12 +489,13 @@ for (const channel of ['chrome', 'msedge']) {
         syncBoard()
         return front.id
       })
+      await page.waitForFunction(() => !frame)
       await open(0)
       assert.equal(await field.inputValue(), '読み込み中の入力')
       await field.press('Escape')
       const foregroundText = await point(0, -20)
       await page.mouse.dblclick(foregroundText.x, foregroundText.y)
-      await page.waitForFunction(id => inlineDraftId === id, textId)
+      await page.waitForFunction(id => inlineDraftId === id, textId, { timeout: 5000 })
       assert.equal(await field.isVisible(), false)
       await page.keyboard.press('Escape')
       await page.evaluate(id => {
@@ -502,9 +508,24 @@ for (const channel of ['chrome', 'msedge']) {
       await open(0)
       assert.equal(await field.inputValue(), '読み込み中の入力')
       await field.press('Escape')
-      const underline = await point(0, -65)
+      const underline = await page.evaluate(id => {
+        const density = canvasDensity()
+        const layer = document.createElement('canvas')
+        layer.width = canvas.width
+        layer.height = canvas.height
+        const c = layer.getContext('2d')
+        c.scale(density, density)
+        paint(c, [board.get(id)], camera.view, width, height, { background: null })
+        const x = Math.floor(width / 2), y = Math.floor(height / 2 - 65)
+        const pixelX = Math.floor(x * density)
+        const foundY = [y, y + 1, y + 2].find(row =>
+          c.getImageData(pixelX, Math.floor(row * density), 1, 1).data[3] > 0)
+        const rect = canvas.getBoundingClientRect()
+        return { x: Math.floor(rect.left) + x, y: Math.floor(rect.top) + foundY }
+      }, textId)
+      assert.ok(Number.isFinite(underline.y))
       await page.mouse.dblclick(underline.x, underline.y)
-      await page.waitForFunction(id => inlineDraftId === id, textId)
+      await page.waitForFunction(id => inlineDraftId === id, textId, { timeout: 5000 })
       assert.equal(await field.isVisible(), false)
       await page.keyboard.press('Escape')
       await page.evaluate(id => {
@@ -530,6 +551,37 @@ for (const channel of ['chrome', 'msedge']) {
         return candidate.get(id).text
       }, id), '')
       assert.equal(await page.textContent('#saveState'), '保存済み')
+      const hitMismatches = await page.evaluate(() => {
+        const area = board.create('area', { x: -210, y: -120, w: 420, h: 240, z: 0,
+          text: '重なった見出しの判定を確認' })
+        const text = 'MMMM          MMMM'
+        const front = board.create('text', { x: -150, y: -140, w: 300, h: 92, angle: 12, z: 1,
+          text, rich: { base: initialStyle, box: initialBox,
+            runs: [{ start: 0, end: text.length, style: { ...initialStyle, underline: true } }] } })
+        board.load([area, front])
+        syncBoard()
+        const layer = document.createElement('canvas')
+        layer.width = canvas.width
+        layer.height = canvas.height
+        const density = canvasDensity()
+        const c = layer.getContext('2d')
+        c.setTransform(density, 0, 0, density, 0, 0)
+        paint(c, [front], camera.view, width, height, { background: null })
+        const pixels = c.getImageData(0, 0, layer.width, layer.height).data
+        let mismatches = 0, checked = 0
+        for (let y = -104; y <= -84; y += 2) {
+          for (let x = -110; x <= 110; x += 4) {
+            const offsetX = Math.floor(width / 2) + x, offsetY = Math.floor(height / 2) + y
+            if (!areaHeadingHit(area, cursorPoint({ offsetX, offsetY }))) continue
+            const pixel = Math.floor(offsetY * density) * layer.width + Math.floor(offsetX * density)
+            if (Boolean(visibleAreaHeading({ offsetX, offsetY })) !== (pixels[pixel * 4 + 3] === 0)) mismatches++
+            checked++
+          }
+        }
+        return { mismatches, checked }
+      })
+      assert.ok(hitMismatches.checked > 100)
+      assert.equal(hitMismatches.mismatches, 0)
       assert.deepEqual(errors, [])
     } finally {
       await browser.close()

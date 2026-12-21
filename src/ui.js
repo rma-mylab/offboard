@@ -177,7 +177,8 @@ function hitAt(e, includeLabels=false, draftItem) {
   })
 }
 
-function visibleAreaHeading(point) {
+function visibleAreaHeading(pointer) {
+  const point = cursorPoint(pointer)
   for (const item of paintOrder(items).reverse()) {
     if (item.type === 'group') continue
     const local = turn(item, point, -1)
@@ -189,7 +190,7 @@ function visibleAreaHeading(point) {
     } else if (item.kind) {
       if (shapeHit(item, local) ||
           (linear(item.kind) && item.text && item.rich && textLabelHit(textLayout(ctx, item), local))) return
-    } else if (inside && (item.type !== 'text' || visibleTextHit(item, local))) return
+    } else if (inside && (item.type !== 'text' || visibleTextHit(item, pointer))) return
   }
 }
 
@@ -470,7 +471,7 @@ canvas.ondblclick = e => {
   if (tool !== 'V') return
   const child=hitAt(e,true)
   if (isArea(child) || child?.type === 'text') {
-    const heading = visibleAreaHeading(cursorPoint(e))
+    const heading = visibleAreaHeading(e)
     if (heading) return beginAreaNameEdit(heading)
   }
   if(child?.groupId) {

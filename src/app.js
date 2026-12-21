@@ -7,6 +7,7 @@ document.addEventListener('securitypolicyviolation', () => {
 })
 const canvas = document.querySelector('canvas')
 const ctx = canvas.getContext('2d')
+const canvasDensity = () => Math.min(2, window.devicePixelRatio)
 const input = document.getElementById('boardTextInput')
 const board = new Board()
 function sampleBoard() {
@@ -71,7 +72,7 @@ function resize() {
   const rect = canvas.getBoundingClientRect()
   width = rect.width
   height = rect.height
-  const scale = Math.min(2, window.devicePixelRatio)
+  const scale = canvasDensity()
   canvas.width = Math.round(width * scale)
   canvas.height = Math.round(height * scale)
   ctx.setTransform(scale, 0, 0, scale, 0, 0)
