@@ -301,9 +301,15 @@ function applyFormat(change, chosen = targets()) {
   } else if(!chosen.length) Object.assign(preset,change)
   refresh()
 }
+let drawingDetailsActive = false
 function showDrawing() {
   if (!kinds[tool]) byId('kind').value=''
   const [i]=targets()
+  const detailsActive = !!(i || kinds[tool])
+  if (detailsActive !== drawingDetailsActive) {
+    byId('drawingDetails').open = detailsActive
+    drawingDetailsActive = detailsActive
+  }
   byId('drawingHeading').textContent=tool==='E'?'消しゴム設定':i?'選択対象の書式':'次の描画の書式'
   byId('eraser').hidden=tool!=='E'
   byId('format').hidden=tool==='E'

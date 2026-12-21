@@ -142,7 +142,7 @@ function canReplaceBoard() {
 function confirmBoardReplacement(action) {
   return !hasUnsavedChanges() || confirm('未保存の変更があります。' + action + '現在の内容を置き換えますか？')
 }
-function finishBoardReplacement(settings, { handle = null, fileName, fromFile = false, restoring = false } = {}) {
+function finishBoardReplacement(settings, { handle = null, fileName, fromFile = false, restoring = false, memoId = null } = {}) {
   finishWheel()
   selected.clear()
   clipboard = []
@@ -152,6 +152,7 @@ function finishBoardReplacement(settings, { handle = null, fileName, fromFile = 
   camera.past.length = 0
   camera.future.length = 0
   camera.view = settings.view
+  sampleMemoId = memoId
   storedBoardName = settings.name
   showBoardName(fileName)
   byId('background').value = settings.background
@@ -166,11 +167,12 @@ function openStarterBoard(sample) {
   if (!canReplaceBoard()) return
   const action = sample ? 'サンプルを開いて' : '新規ボードを作って'
   if (!confirmBoardReplacement(action)) return
-  board.load(sample ? sampleBoard() : [])
+  const entries = sample ? sampleBoard() : []
+  board.load(entries)
   finishBoardReplacement({
     name: sample ? 'サンプルボード' : '無題のボード',
     background: byId('background').defaultValue, guide: 'none', view: { x: 0, y: 0, zoom: 1 }
-  })
+  }, { memoId: entries.find(item => item.type === 'card')?.id })
   announce(sample ? 'サンプルボードを開きました' : '新規ボードを作成しました')
 }
 async function openOfbd(file, handle = null, restore = null) {

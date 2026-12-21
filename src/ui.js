@@ -186,7 +186,15 @@ function updatePanels() {
   if (selectionKey !== previousPanelSelection && !panel.contains(document.activeElement))
     panel.querySelector('.panelBody').scrollTop = 0
   previousPanelSelection = selectionKey
-  byId('selectionHint').hidden = chosen.length > 0
+  const selectionHint = byId('selectionHint')
+  selectionHint.hidden = tool !== 'V' || chosen.length > 0
+  if (!selectionHint.hidden) {
+    const sampleMemo = sampleMemoId && board.get(sampleMemoId)
+    const hint = !items.length ? '「テキスト」か「付箋」を選び、キャンバスをクリックします。' :
+      sampleMemo && !fullyLocked(sampleMemo) ? 'サンプルのメモは、ダブルクリックで編集できます。' :
+      'キャンバスで編集する対象を選択してください。'
+    if (selectionHint.textContent !== hint) selectionHint.textContent = hint
+  }
   const lock = single && (first.lock || inherited(first) || motionLocked(first))
   const lockLabel = !lock ? '' : fullyLocked(first) ? ' · 完全ロック' :
     first.lock || inherited(first) ? ' · 位置ロック' : ' · ロック済みの子を含む'

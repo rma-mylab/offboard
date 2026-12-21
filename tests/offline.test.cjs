@@ -322,6 +322,54 @@ async function reloadSample(page) {
 }
 
 for (const channel of ['chrome', 'msedge']) {
+  test(channel + ' 初回の編集パネルと詳細な描画設定', async () => {
+    const browser = await chromium.launch({ channel, headless: true })
+    try {
+      const page = await browser.newPage({ offline: true, viewport: { width: 1280, height: 780 } })
+      page.setDefaultTimeout(5000)
+      await page.goto(pathToFileURL(join(process.cwd(), 'dist/offboard.html')).href)
+      await page.waitForFunction(() => recoveryReady)
+      const hint = page.locator('#selectionHint')
+      const details = page.locator('#drawingDetails')
+      const dash = page.locator('#dash')
+      assert.match(await hint.textContent(), /テキスト.*付箋/)
+      assert.equal(await dash.isVisible(), false)
+      await details.locator('summary').click()
+      await dash.selectOption('破線')
+      await details.locator('summary').click()
+      assert.equal(await dash.isVisible(), false)
+
+      await selectFileAction(page, 'openSampleBoard')
+      assert.match(await hint.textContent(), /メモは、ダブルクリック/)
+      const canvas = page.locator('main > canvas')
+      await canvas.dblclick()
+      await page.locator('#inlineEditor #boardTextInput').waitFor()
+      await hint.waitFor({ state: 'hidden' })
+      await page.keyboard.press('Escape')
+      await selectFileAction(page, 'newBoard')
+      assert.match(await hint.textContent(), /テキスト.*付箋/)
+      await page.click('[data-key=O]')
+      await dash.waitFor()
+      assert.equal(await dash.inputValue(), '破線')
+      assert.equal(await hint.isVisible(), false)
+      const box = await canvas.boundingBox()
+      await page.mouse.move(box.x + 100, box.y + 100)
+      await page.mouse.down()
+      await page.mouse.move(box.x + 210, box.y + 180)
+      await page.mouse.up()
+      await page.getByRole('heading', { name: '選択対象の書式' }).waitFor()
+      await dash.waitFor()
+      await page.keyboard.press('Escape')
+      await dash.waitFor({ state: 'hidden' })
+      assert.match(await hint.textContent(), /編集する対象を選択/)
+      await page.click('[data-key=E]')
+      await page.locator('#erase').waitFor()
+      assert.equal(await dash.isVisible(), false)
+    } finally {
+      await browser.close()
+    }
+  })
+
   test(channel + ' 空の新規ボードとサンプルの切り替え', async () => {
     const browser = await chromium.launch({ channel, headless: true })
     try {
