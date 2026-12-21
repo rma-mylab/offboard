@@ -7,6 +7,7 @@ document.addEventListener('securitypolicyviolation', () => {
 })
 const canvas = document.querySelector('canvas')
 const ctx = canvas.getContext('2d')
+const canvasDensity = () => Math.min(2, window.devicePixelRatio)
 const input = document.getElementById('boardTextInput')
 const board = new Board()
 function sampleBoard() {
@@ -35,7 +36,7 @@ function render() {
   keepTextCaretVisible(inlineText)
   paint(ctx, entries, camera.view, width, height, {
     background: byId('background').value, guide: byId('guide').value,
-    selected, hover, editingText: inlineText,
+    selected, hover, editingText: inlineText, editingAreaName: areaNameTarget,
     moving: !!(drag?.started || wheelStart)
   })
   overlay()
@@ -53,8 +54,9 @@ function render() {
   byId('next').disabled = !camera.future.length || !!wheelStart
   byId('selection').disabled = !selected.size
   showSaveState()
-  if (motion || gesture || drag || wheelStart) floating.hidden = true
+  if (motion || gesture || drag || wheelStart || areaNameTarget) floating.hidden = true
   positionInlineEditor()
+  positionAreaNameEditor()
   if (colorToolbar) positionColorPalette()
   positionCanvasTooltip()
 }
@@ -70,7 +72,7 @@ function resize() {
   const rect = canvas.getBoundingClientRect()
   width = rect.width
   height = rect.height
-  const scale = Math.min(2, window.devicePixelRatio)
+  const scale = canvasDensity()
   canvas.width = Math.round(width * scale)
   canvas.height = Math.round(height * scale)
   ctx.setTransform(scale, 0, 0, scale, 0, 0)

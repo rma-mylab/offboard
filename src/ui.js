@@ -172,8 +172,30 @@ function hitAt(e, includeLabels=false, draftItem) {
     if(i.type==='group') return false
     const q=turn(i,p,-1)
     if(includeLabels && linear(i.kind) && i.text && i.rich && textLabelHit(textLayout(ctx,i),q)) return true
+    if(includeLabels && isArea(i) && areaHeadingHit(i,q)) return true
     return i.kind ? shapeHit(i,q) : q.x>=i.x&&q.x<=i.x+i.w&&q.y>=i.y&&q.y<=i.y+i.h
   })
+}
+
+function visibleAreaHeading(pointer) {
+  const point = cursorPoint(pointer)
+  const ordered = paintOrder(items)
+  const heading = ordered.findLastIndex(item => isArea(item) && areaHeadingHit(item, turn(item, point, -1)))
+  if (heading === -1) return
+  for (let index = ordered.length - 1; index > heading; index--) {
+    const item = ordered[index]
+    if (item.type === 'group') continue
+    const local = turn(item, point, -1)
+    const inside = local.x >= item.x && local.x <= item.x + item.w &&
+      local.y >= item.y && local.y <= item.y + item.h
+    if (isArea(item)) {
+      if (inside && item.transparency === 0) return
+    } else if (item.kind) {
+      if (shapeHit(item, local) ||
+          (linear(item.kind) && item.text && item.rich && textLabelHit(textLayout(ctx, item), local))) return
+    } else if (inside && (item.type !== 'text' || visibleTextHit(item, pointer))) return
+  }
+  return ordered[heading]
 }
 
 let previousPanelSelection = ''
@@ -201,7 +223,7 @@ function updatePanels() {
   const lockLabel = !lock ? '' : fullyLocked(first) ? ' · 完全ロック' :
     first.lock || inherited(first) ? ' · 位置ロック' : ' · ロック済みの子を含む'
   byId('summary').textContent = single ?
-    (first.type === 'area' ? 'エリア · ' + first.text : first.name || objectTypeLabel(first)) +
+    (first.type === 'area' ? (first.text ? 'エリア · ' + first.text : areaLabel(first)) : first.name || objectTypeLabel(first)) +
       lockLabel + (inherited(first) ? '（親グループ）' : '') + '\n' + first.w + ' × ' + first.h + ' px' :
     chosen.length ? chosen.length + ' 件を選択' : '選択なし'
   showEditing()
@@ -450,12 +472,17 @@ function continueTextDraft() {
 byId('showTextFormatting').onclick = () => openPanelText(input.disabled ? byId('discardTextDraft') : byId('rich-font'))
 
 canvas.ondblclick = e => {
+  if (tool !== 'V') return
   const child=hitAt(e,true)
-  if(tool==='V'&&child?.groupId) {
+  if (isArea(child) || child?.type === 'text') {
+    const heading = visibleAreaHeading(e)
+    if (heading) return beginAreaNameEdit(heading)
+  }
+  if(child?.groupId) {
     selectItems([child])
     refresh()
   }
-  if (tool === 'V' && writableText(child) && (inlineEditor.hidden || child.id!==inlineDraftId)) editCard(child,true,e)
+  if (writableText(child) && (inlineEditor.hidden || child.id!==inlineDraftId)) editCard(child,true,e)
 }
 function openPointerContext(e) {
   if (drag || motion || gesture) return

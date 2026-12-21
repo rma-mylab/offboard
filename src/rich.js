@@ -418,6 +418,26 @@ function layoutText(c,i,draw,editing) {
   c.restore()
   return layout.height
 }
+
+const textHitSurface = document.createElement('canvas')
+const textHitContext = textHitSurface.getContext('2d', { willReadFrequently: false })
+
+function visibleTextHit(item, pointer) {
+  if (!item.text || !item.rich) return false
+  const density = canvasDensity()
+  const x = Math.floor(pointer.offsetX * density)
+  const y = Math.floor(pointer.offsetY * density)
+  const c = textHitContext
+  if (textHitSurface.width !== canvas.width) textHitSurface.width = canvas.width
+  if (textHitSurface.height !== canvas.height) textHitSurface.height = canvas.height
+  c.resetTransform()
+  c.clearRect(x, y, 1, 1)
+  // メインキャンバスと同じ画素グリッドで前面の文字だけを描く。
+  c.setTransform(density, 0, 0, density, 0, 0)
+  paint(c, [item], camera.view, width, height, { background: null })
+  return c.getImageData(x, y, 1, 1).data[3] > 0
+}
+
 input.onpaste=e=>{
   e.preventDefault()
   if(composing) return

@@ -322,6 +322,272 @@ async function reloadSample(page) {
 }
 
 for (const channel of ['chrome', 'msedge']) {
+  test(channel + ' エリア名のインライン編集・空欄・配置の保存', async () => {
+    const browser = await chromium.launch({ channel, headless: true })
+    try {
+      const page = await browser.newPage({ offline: true, viewport: { width: 1280, height: 780 } })
+      page.setDefaultTimeout(5000)
+      const errors = []
+      page.on('pageerror', error => errors.push(error.message))
+      await page.goto(pathToFileURL(join(process.cwd(), 'dist/offboard.html')).href)
+      await page.waitForFunction(() => recoveryReady)
+      const id = await page.evaluate(() => {
+        const area = board.create('area', { x: -200, y: -100, w: 400, h: 200, z: 0, text: '議題' })
+        board.load([area])
+        selectItems([area])
+        syncBoard()
+        showPanel('rightToggle', true)
+        return area.id
+      })
+      const field = page.locator('#areaNameInput')
+      const name = page.locator('[data-area=text]')
+      const align = page.locator('[data-area=headingAlign]')
+      const record = () => page.evaluate(id => board.get(id), id)
+      const point = async (x, y) => {
+        const bounds = await page.locator('main > canvas').boundingBox()
+        return { x: bounds.x + bounds.width / 2 + x, y: bounds.y + bounds.height / 2 + y }
+      }
+      const open = async x => {
+        const heading = await point(x, -74)
+        await page.mouse.dblclick(heading.x, heading.y)
+        await field.waitFor()
+      }
+      const drawnHeading = options => page.evaluate(({ id, options }) => {
+        const surface = document.createElement('canvas')
+        const context = surface.getContext('2d')
+        const headings = []
+        context.fillText = (text, x, y) => headings.push({ text, x, y, align: context.textAlign })
+        paint(context, [board.get(id)], { x: 0, y: 0, zoom: 1 }, 500, 300, options)
+        return headings
+      }, { id, options })
+      assert.equal(await align.inputValue(), 'center')
+      assert.deepEqual(await drawnHeading(), [{ text: '議題', x: 0, y: -74, align: 'center' }])
+      const body = await point(0, 0)
+      await page.mouse.dblclick(body.x, body.y)
+      assert.equal(await field.isVisible(), false)
+      await open(0)
+      await field.fill('変換中')
+      await field.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+      assert.equal(await field.isVisible(), true)
+      await field.press('Escape')
+      assert.equal((await record()).text, '議題')
+      await open(0)
+      await field.fill('  設計  ')
+      await field.press('Enter')
+      assert.equal((await record()).text, '設計')
+
+      await align.selectOption('left')
+      assert.deepEqual(await drawnHeading({ output: true }), [{ text: '設計', x: -184, y: -74, align: 'left' }])
+      await open(-172)
+      await field.fill('   ')
+      await field.press('Enter')
+      assert.equal((await record()).text, '')
+      assert.deepEqual(await drawnHeading(), [])
+      assert.deepEqual(await drawnHeading({ output: true }), [])
+      assert.equal(await page.locator('#area option').last().textContent(), '無題のエリア')
+      await page.click('#undo')
+      assert.equal((await record()).text, '設計')
+      await page.click('#redo')
+      assert.equal((await record()).text, '')
+
+      const reloaded = await page.evaluate(async id => {
+        const file = await encodeOfbd(board.snapshot(), currentOfbdSettings())
+        const { candidate } = await decodeOfbd(file)
+        const area = candidate.get(id)
+        board.load(candidate.snapshot())
+        syncBoard()
+        return area
+      }, id)
+      assert.equal(reloaded.text, '')
+      assert.equal(reloaded.headingAlign, 'left')
+      await name.fill('資料')
+      await name.press('Tab')
+      await align.selectOption('right')
+      assert.deepEqual(await drawnHeading({ output: true }), [{ text: '資料', x: 184, y: -74, align: 'right' }])
+      assert.deepEqual(await drawnHeading({ output: true, areaHeadings: false }), [])
+      await open(172)
+      await field.fill('参考資料')
+      await name.focus()
+      await field.waitFor({ state: 'hidden' })
+      assert.equal((await record()).text, '参考資料')
+      await align.selectOption('center')
+      assert.equal(Object.hasOwn(await record(), 'headingAlign'), false)
+
+      const frontId = await page.evaluate(() => {
+        const front = board.create('area', { x: -45, y: -95, w: 90, h: 60, z: 1, text: '' })
+        commitScene({ add: [front] })
+        syncBoard()
+        return front.id
+      })
+      await open(0)
+      assert.equal(await field.inputValue(), '参考資料')
+      await field.press('Escape')
+      await page.evaluate(id => {
+        commitScene({ update: [{ ...board.get(id), transparency: 0 }] })
+        syncBoard()
+      }, frontId)
+      const covered = await point(0, -74)
+      await page.mouse.dblclick(covered.x, covered.y)
+      assert.equal(await field.isVisible(), false)
+      await page.evaluate(id => {
+        commitScene({ remove: [id] })
+        syncBoard()
+        resetManualSave(true)
+        showSaveState()
+      }, frontId)
+
+      await open(0)
+      await field.fill('編集中')
+      assert.equal(await page.textContent('#saveState'), '未保存')
+      const warning = page.waitForEvent('dialog', { timeout: 5000 })
+      await page.evaluate(() => { setTimeout(() => location.reload(), 0) })
+      const confirmation = await warning
+      assert.equal(confirmation.type(), 'beforeunload')
+      await confirmation.dismiss()
+      assert.equal(await field.inputValue(), '編集中')
+      await field.press('Escape')
+      await page.waitForFunction(() => byId('saveState').textContent === '保存済み')
+
+      await page.evaluate(async () => {
+        const file = await encodeOfbd([], currentOfbdSettings())
+        const decode = decodeOfbd
+        decodeOfbd = async file => {
+          await new Promise(resolve => { window.releaseAreaOpen = resolve })
+          return decode(file)
+        }
+        window.pendingAreaOpen = openOfbd(file).finally(() => { decodeOfbd = decode })
+      })
+      await open(0)
+      await field.fill('読み込み中の入力')
+      const loaded = await page.evaluate(() => {
+        window.releaseAreaOpen()
+        return window.pendingAreaOpen
+      })
+      assert.equal(loaded, undefined)
+      assert.match(await page.textContent('#status'), /読み込み中に操作/)
+      assert.equal((await record()).text, '参考資料')
+      assert.equal(await field.inputValue(), '読み込み中の入力')
+
+      await field.press('Control+p')
+      await page.locator('#outputDialog').waitFor()
+      await page.selectOption('#outputScope', 'area')
+      assert.equal((await record()).text, '読み込み中の入力')
+      assert.equal(await page.locator('#outputArea option').textContent(), '読み込み中の入力')
+      assert.match(await page.locator('#outputAreas').textContent(), /読み込み中の入力/)
+      await page.evaluate(() => {
+        window.outputClosed = new Promise(resolve => outputDialog.addEventListener('close', resolve, { once: true }))
+      })
+      await page.click('#closeOutput')
+      await page.evaluate(() => window.outputClosed.then(() => {}))
+
+      const textId = await page.evaluate(() => {
+        const text = '前面の文字'
+        const front = board.create('text', { x: -100, y: -100, w: 200, h: 160, z: 1,
+          text, rich: { base: initialStyle, box: initialBox,
+            runs: [{ start: 0, end: text.length, style: initialStyle }] } })
+        commitScene({ add: [front] })
+        syncBoard()
+        return front.id
+      })
+      await page.waitForFunction(() => !frame)
+      await open(0)
+      assert.equal(await field.inputValue(), '読み込み中の入力')
+      await field.press('Escape')
+      const foregroundText = await point(0, -20)
+      await page.mouse.dblclick(foregroundText.x, foregroundText.y)
+      await page.waitForFunction(id => inlineDraftId === id, textId, { timeout: 5000 })
+      assert.equal(await field.isVisible(), false)
+      await page.keyboard.press('Escape')
+      await page.evaluate(id => {
+        const front = board.get(id)
+        const text = '左          右'
+        commitScene({ update: [{ ...front, y: -104, h: 60, text, rich: { ...front.rich,
+          runs: [{ start: 0, end: text.length, style: { ...initialStyle, underline: true } }] } }] })
+        syncBoard()
+      }, textId)
+      await open(0)
+      assert.equal(await field.inputValue(), '読み込み中の入力')
+      await field.press('Escape')
+      const underline = await page.evaluate(id => {
+        const density = canvasDensity()
+        const layer = document.createElement('canvas')
+        layer.width = canvas.width
+        layer.height = canvas.height
+        const c = layer.getContext('2d')
+        c.scale(density, density)
+        paint(c, [board.get(id)], camera.view, width, height, { background: null })
+        const x = Math.floor(width / 2), y = Math.floor(height / 2 - 65)
+        const pixelX = Math.floor(x * density)
+        const foundY = [y, y + 1, y + 2].find(row =>
+          c.getImageData(pixelX, Math.floor(row * density), 1, 1).data[3] > 0)
+        const rect = canvas.getBoundingClientRect()
+        return { x: Math.floor(rect.left) + x, y: Math.floor(rect.top) + foundY }
+      }, textId)
+      assert.ok(Number.isFinite(underline.y))
+      await page.mouse.dblclick(underline.x, underline.y)
+      await page.waitForFunction(id => inlineDraftId === id, textId, { timeout: 5000 })
+      assert.equal(await field.isVisible(), false)
+      await page.keyboard.press('Escape')
+      await page.evaluate(id => {
+        selectItems([board.get(id)])
+        resetManualSave(true)
+        syncBoard()
+        window.showSaveFilePicker = async () => ({
+          name: '試験.ofbd',
+          createWritable: async () => ({
+            write: async blob => { window.areaSaveBlob = blob },
+            close: async () => {}
+          })
+        })
+      }, id)
+      await name.fill('')
+      assert.equal(await page.textContent('#saveState'), '未保存')
+      assert.equal(await page.evaluate(() =>
+        !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))), true)
+      await name.press('Control+Shift+s')
+      await page.waitForFunction(() => !ofbdBusy && window.areaSaveBlob)
+      assert.equal(await page.evaluate(async id => {
+        const { candidate } = await decodeOfbd(window.areaSaveBlob)
+        return candidate.get(id).text
+      }, id), '')
+      assert.equal(await page.textContent('#saveState'), '保存済み')
+      const hitMismatches = await page.evaluate(() => {
+        const area = board.create('area', { x: -210, y: -120, w: 420, h: 240, z: 0,
+          text: '重なった見出しの判定を確認' })
+        const text = 'MMMM          MMMM'
+        const front = board.create('text', { x: -150, y: -140, w: 300, h: 92, angle: 12, z: 1,
+          text, rich: { base: initialStyle, box: initialBox,
+            runs: [{ start: 0, end: text.length, style: { ...initialStyle, underline: true } }] } })
+        board.load([area, front])
+        syncBoard()
+        const layer = document.createElement('canvas')
+        layer.width = canvas.width
+        layer.height = canvas.height
+        const density = canvasDensity()
+        const c = layer.getContext('2d')
+        c.setTransform(density, 0, 0, density, 0, 0)
+        paint(c, [front], camera.view, width, height, { background: null })
+        const pixels = c.getImageData(0, 0, layer.width, layer.height).data
+        let mismatches = 0, checked = 0
+        for (let y = -104; y <= -84; y += 2) {
+          for (let x = -110; x <= 110; x += 4) {
+            const offsetX = Math.floor(width / 2) + x, offsetY = Math.floor(height / 2) + y
+            if (!areaHeadingHit(area, cursorPoint({ offsetX, offsetY }))) continue
+            const pixel = Math.floor(offsetY * density) * layer.width + Math.floor(offsetX * density)
+            if (Boolean(visibleAreaHeading({ offsetX, offsetY })) !== (pixels[pixel * 4 + 3] === 0)) mismatches++
+            checked++
+          }
+        }
+        return { mismatches, checked }
+      })
+      assert.ok(hitMismatches.checked > 100)
+      assert.equal(hitMismatches.mismatches, 0)
+      assert.deepEqual(errors, [])
+    } finally {
+      await browser.close()
+    }
+  })
+
   test(channel + ' 図形の縁をホバーしてサイズを変更する', async () => {
     const browser = await chromium.launch({ channel, headless: true })
     try {

@@ -152,7 +152,7 @@ function renderOutputAreaList() {
     const row = document.createElement('li')
     const label = document.createElement('label')
     const check = document.createElement('input')
-    const name = area.text || 'エリア'
+    const name = areaLabel(area)
     check.type = 'checkbox'
     check.checked = index !== -1
     check.onchange = () => {
@@ -261,11 +261,12 @@ function scheduleOutputPreview(reset = false) {
 
 function openOutput(mode) {
   if (outputBusy || !outputPicker.hidden || dialog.open || byId('storageDialog').open ||
-      byId('downloadConfirmation').open || drag || motion || gesture || ofbdBusy || importingImages) return
+      byId('downloadConfirmation').open || drag || motion || gesture || composing || ofbdBusy || importingImages) return
   if (mode === 'png' && draftEdited) {
     byId('outputs').hidePopover()
     return announce('先に編集中の文字・書式を反映してください', { wrap: true })
   }
+  applyAreaNameEdit()
   if (!outputDialog.open) {
     outputFocus = document.activeElement
     outputViewport = outputViewRect()
@@ -274,7 +275,7 @@ function openOutput(mode) {
     const first = outputAreas.find(area => selected.has(area.id)) || outputAreas[0]
     outputAreaIds = first ? [first.id] : []
     const area = byId('outputArea')
-    area.replaceChildren(...outputAreas.map(item => new Option(item.text || 'エリア', item.id)))
+    area.replaceChildren(...outputAreas.map(item => new Option(areaLabel(item), item.id)))
     if (first) area.value = first.id
     byId('outputScope').value = 'board'
     byId('outputGuide').value = byId('guide').value

@@ -66,13 +66,14 @@ function configurePresentation() {
     announce('起動処理が完了してから発表できます。')
     return
   }
+  applyAreaNameEdit()
   closeContext()
   finishWheel()
   if (presentationDocument !== saveDocumentId) {
     presentationDocument = saveDocumentId
     presentationOrder = []
   }
-  const available = new Map(areas().map(area => [area.id, area.text || '無題のエリア']))
+  const available = new Map(areas().map(area => [area.id, areaLabel(area)]))
   presentationDraft = []
   for (const entry of presentationOrder) {
     if (!available.has(entry.id)) continue
@@ -113,7 +114,7 @@ function clearPresentationLaser() {
 
 function showPresentationPage() {
   clearPresentationLaser()
-  const name = presentationPages[presentationIndex].text || '無題のエリア'
+  const name = areaLabel(presentationPages[presentationIndex])
   const position = byId('presentationPosition')
   position.title = position.textContent = (presentationIndex + 1) + ' / ' + presentationPages.length + '　' + name
   presentationCanvas.setAttribute('aria-label', name)
