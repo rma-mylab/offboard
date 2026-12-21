@@ -104,11 +104,12 @@ function shapeHit(i,p,edgeOnly=false) {
   ctx.lineWidth=lineWidth
   ctx.lineCap='round'
   if (!open) ctx.lineJoin='round'
-  // Include the visible stroke outside the outline and keep an interior that
-  // can still be grabbed for moving at small zoom levels.
-  if (edgeOnly && minSide > 0 && ctx.isPointInPath(path, p.x, p.y))
-    ctx.lineWidth = Math.min(lineWidth, minSide / 2)
-  const hit=ctx.isPointInStroke(path,p.x,p.y)||(!edgeOnly&&!open&&ctx.isPointInPath(path,p.x,p.y))
+  // Reserve the central half of the shape for moving. Scaling the outline
+  // keeps a short side from narrowing the resize region along a long side.
+  const inside = !open && ctx.isPointInPath(path, p.x, p.y)
+  const inMoveRegion = edgeOnly && minSide > 0 && inside &&
+    ctx.isPointInPath(path, 2 * p.x - (i.x + i.w / 2), 2 * p.y - (i.y + i.h / 2))
+  const hit = !inMoveRegion && (ctx.isPointInStroke(path, p.x, p.y) || !edgeOnly && inside)
   ctx.restore()
   return hit
 }

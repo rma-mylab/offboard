@@ -418,9 +418,10 @@ function shapeResizeGrip(i, p, zoom) {
 }
 function shapeGripAt(e, hit) {
   if (e.pointerType !== 'mouse' || tool !== 'V' || !inlineEditor.hidden ||
-      e.shiftKey || e.ctrlKey || e.metaKey || selected.size > 1 || canvas.classList.contains('pan')) return null
+      e.shiftKey || e.ctrlKey || e.metaKey || canvas.classList.contains('pan')) return null
   if (hit === undefined) hit = hitAt(e)
   if (!hit?.kind || linear(hit.kind) || hit.locked || motionLocked(hit) ||
+      selected.size > 1 && selected.has(hit.id) ||
       hit.groupId && !e.altKey && !selected.has(hit.id)) return null
 
   const p = cursorPoint(e), zoom = camera.view.zoom, list = objects()

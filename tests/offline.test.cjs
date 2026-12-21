@@ -426,7 +426,7 @@ for (const channel of ['chrome', 'msedge']) {
         await page.mouse.click(point.x, point.y)
       }
       await page.evaluate(() => navigate({ ...camera.view, zoom: 1 }))
-      const [first, second] = await loadShapes([{}, { x: 20 }])
+      const [first, second, third] = await loadShapes([{}, { x: 20 }, { x: 160 }])
       await clickAt(-110, -20)
       await page.keyboard.down('Shift')
       await clickAt(70, -20)
@@ -437,6 +437,12 @@ for (const channel of ['chrome', 'msedge']) {
       assert.deepEqual(await geometry(first), [-130, -45, 100, 80])
       assert.deepEqual(await geometry(second), [50, -45, 100, 80])
       assert.equal(await page.evaluate(() => selected.size), 2)
+      await move(260, -20)
+      assert.equal(await cursor(), 'ew-resize')
+      await resizeDrag([260, -20], [285, -20])
+      assert.deepEqual(await geometry(third), [160, -60, 125, 80])
+      assert.deepEqual(await geometry(first), [-130, -45, 100, 80])
+      assert.deepEqual(await geometry(second), [50, -45, 100, 80])
 
       const [fillOnly] = await loadShapes([{ h: 36, line: false, weight: 40 }])
       await resizeDrag([-100, -39], [-80, -39])
@@ -455,6 +461,11 @@ for (const channel of ['chrome', 'msedge']) {
       assert.equal(await cursor(), 'ew-resize')
       await resizeDrag([-46, -20], [-26, -20])
       assert.deepEqual(await geometry(thickStroke), [-160, -60, 120, 80])
+      const [shortStroke] = await loadShapes([{ h: 36, weight: 40 }])
+      await move(-70, -42)
+      assert.equal(await cursor(), 'ew-resize')
+      await resizeDrag([-70, -42], [-40, -42])
+      assert.deepEqual(await geometry(shortStroke), [-160, -60, 130, 36])
 
       const [small] = await loadShapes([{ h: 60 }])
       await page.evaluate(() => navigate({ ...camera.view, zoom: .15 }))
