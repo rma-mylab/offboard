@@ -409,6 +409,84 @@ for (const channel of ['chrome', 'msedge']) {
       assert.equal(await cursor(), 'auto')
       await resizeDrag([90, 10], [90, 30])
       assert.deepEqual(await geometry(ellipse), [30, -90, 120, 80])
+
+      const loadShapes = specs => page.evaluate(specs => {
+        const shapes = specs.map(({ kind = 'R', x = -160, y = -60, w = 100, h = 80, ...format }, z) =>
+          board.create('drawing', {
+            kind, x, y, w, h, z, format: { ...defaults, radius: 0, ...format },
+            points: [{ x, y }, { x: x + w, y: y + h }]
+          }))
+        board.load(shapes)
+        selected.clear()
+        syncBoard()
+        return shapes.map(i => i.id)
+      }, specs)
+      const clickAt = async (x, y) => {
+        const point = await position(x, y)
+        await page.mouse.click(point.x, point.y)
+      }
+      await page.evaluate(() => navigate({ ...camera.view, zoom: 1 }))
+      const [first, second] = await loadShapes([{}, { x: 20 }])
+      await clickAt(-110, -20)
+      await page.keyboard.down('Shift')
+      await clickAt(70, -20)
+      await page.keyboard.up('Shift')
+      await move(-60, -20)
+      assert.equal(await cursor(), 'auto')
+      await resizeDrag([-60, -20], [-30, -5])
+      assert.deepEqual(await geometry(first), [-130, -45, 100, 80])
+      assert.deepEqual(await geometry(second), [50, -45, 100, 80])
+      assert.equal(await page.evaluate(() => selected.size), 2)
+
+      const [fillOnly] = await loadShapes([{ h: 36, line: false, weight: 40 }])
+      await resizeDrag([-100, -39], [-80, -39])
+      assert.deepEqual(await geometry(fillOnly), [-140, -60, 100, 36])
+      await move(-40, -39)
+      assert.equal(await cursor(), 'ew-resize')
+
+      const [small] = await loadShapes([{ h: 60 }])
+      await page.evaluate(() => navigate({ ...camera.view, zoom: .15 }))
+      await resizeDrag([-100, -25], [20, -25])
+      assert.deepEqual(await geometry(small), [-40, -60, 100, 60])
+      await move(60, -30)
+      assert.equal(await cursor(), 'ew-resize')
+      await page.evaluate(() => navigate({ ...camera.view, zoom: 1 }))
+
+      const [triangle] = await loadShapes([{ kind: 'triangle' }])
+      await move(-135, 20)
+      assert.equal(await cursor(), 'ns-resize')
+      await resizeDrag([-135, 20], [-115, 50])
+      assert.deepEqual(await geometry(triangle), [-160, -60, 100, 110])
+
+      const [unchanged] = await loadShapes([{}])
+      await resizeDrag([-110, -20], [-90, -20])
+      await page.click('#undo')
+      const history = () => page.evaluate(() => [board.canUndo, board.canRedo])
+      assert.deepEqual(await history(), [false, true])
+      await resizeDrag([-60, -20], [-60, 0])
+      assert.deepEqual(await geometry(unchanged), [-160, -60, 100, 80])
+      assert.deepEqual(await history(), [false, true])
+      await move(-60, -20)
+      await page.mouse.down()
+      await move(-40, -20)
+      await move(-60, -20)
+      await page.mouse.up()
+      assert.deepEqual(await history(), [false, true])
+      await page.click('#redo')
+      assert.deepEqual(await geometry(unchanged), [-140, -60, 100, 80])
+
+      const [circle] = await loadShapes([{ kind: 'O', x: -100, y: -100, h: 100 }])
+      await move(-15, -15)
+      assert.equal(await cursor(), 'nwse-resize')
+      await resizeDrag([-15, -15], [45, 45])
+      const points = await page.evaluate(id => {
+        const { x, y, w, h } = board.get(id)
+        const low = (1 - Math.SQRT1_2) / 2, high = 1 - low
+        return [[x + w * low, y + h * low], [x + w * high, y + h * high]]
+      }, circle)
+      assert.ok(points[0].every(value => Math.abs(value - (-50 - 50 * Math.SQRT1_2)) < 1))
+      assert.ok(points[1].every(value => Math.abs(value - 45) < 1))
+      assert.equal(await cursor(), 'nwse-resize')
     } finally {
       await browser.close()
     }

@@ -93,7 +93,10 @@ function drawShape(c,i,zoom,chosen,hot) {
 
 function shapeHit(i,p,edgeOnly=false) {
   const open = linear(i.kind)
-  const lineWidth = i.format.weight + 8 / camera.view.zoom
+  const minSide = Math.min(i.w, i.h)
+  // Keep an interior that can still be grabbed for moving at small zoom levels.
+  const lineWidth = edgeOnly ? Math.min(8 / camera.view.zoom, minSide / 2 || Infinity) :
+    i.format.weight + 8 / camera.view.zoom
   const margin = lineWidth / 2
   if (!open && (p.x < i.x - margin || p.x > i.x + i.w + margin ||
       p.y < i.y - margin || p.y > i.y + i.h + margin)) return false
