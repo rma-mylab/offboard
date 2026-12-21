@@ -110,7 +110,7 @@
     <section data-selection-setting>
       <h3>選択対象</h3>
       <p id="summary">選択なし</p>
-      <p id="selectionHint">キャンバスで編集する対象を選択してください。</p>
+      <p id="selectionHint">「テキスト」か「付箋」を選び、キャンバスをクリックします。</p>
       <button id="openTextEditor" hidden>文字を編集</button>
       <button id="ink" type="button" hidden>選択対象の文字色</button>
     </section>
@@ -161,11 +161,14 @@
         <button id="fill" type="button">塗り色</button>
         <label>線を表示<input type="checkbox" id="line"></label>
         <label>太さ<input type="number" min="1" max="40" id="weight"></label>
-        <label>線種<select id="dash"><option>実線</option><option>破線</option><option>点線</option></select></label>
-        <label>線端<select id="tip"><option>三角</option><option>開き</option><option>丸</option></select></label>
         <label>塗りつぶし<input type="checkbox" id="solid"></label>
-        <label>角丸半径<input type="number" id="radius" min="0" max="500"></label>
-        <label>透明度 (%)<input type="number" id="fade" min="0" max="100"></label>
+        <details id="drawingDetails" class="panel-disclosure">
+          <summary>詳細な描画設定</summary>
+          <label>線種<select id="dash"><option>実線</option><option>破線</option><option>点線</option></select></label>
+          <label>線端<select id="tip"><option>三角</option><option>開き</option><option>丸</option></select></label>
+          <label>角丸半径<input type="number" id="radius" min="0" max="500"></label>
+          <label>透明度 (%)<input type="number" id="fade" min="0" max="100"></label>
+        </details>
         <button id="copyStyle">書式コピー</button>
         <button id="pasteStyle">適用</button>
         <label>消去ロック<input id="lockPen" type="checkbox"></label>

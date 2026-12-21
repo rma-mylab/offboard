@@ -16,6 +16,7 @@ function sampleBoard() {
   return [home, notes, card]
 }
 let items = board.snapshot()
+let sampleMemoId = null
 let panelTextActive = false
 const camera = new Camera()
 const selected = new Set()
