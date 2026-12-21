@@ -116,6 +116,7 @@ function chooseTool(key) {
   if (kinds[key]) byId('kind').value = key
   hints=[]
   stopMotion(true)
+  setShapeGrip()
   endDrag(true)
   closeContext()
   if (key !== tool) {
@@ -146,6 +147,7 @@ pin.onclick = () => {
 }
 
 function syncBoard({ textApplied = false } = {}) {
+  setShapeGrip()
   items = board.snapshot()
   syncImageBitmaps()
   const ids=new Set(items.map(i=>i.id))
@@ -388,6 +390,7 @@ function moveTextInput(direct) {
   const destination = direct ? inlineEditor : panelTextInput
   destination.prepend(input)
   if (direct) {
+    setShapeGrip()
     input.removeAttribute('aria-describedby')
     input.removeAttribute('aria-keyshortcuts')
     showStyle()
@@ -638,6 +641,10 @@ window.addEventListener('keydown', e => {
   }
   if (e.key === 'Escape') {
     if (drag) return endDrag(true)
+    if (motion?.shapeResize) {
+      e.preventDefault()
+      return stopMotion(true)
+    }
     if (e.target === canvas && textEditingActive()) {
       e.preventDefault()
       return cancelText()
@@ -657,6 +664,7 @@ window.addEventListener('keydown', e => {
   if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
   if (e.code === 'Space' && !e.target.closest?.('button, summary')) {
     e.preventDefault()
+    if (!motion?.shapeResize) setShapeGrip()
     canvas.classList.add('pan')
   }
   const key = e.key.toUpperCase()

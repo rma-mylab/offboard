@@ -344,8 +344,124 @@ function resizeGrips(i) {
   if (i.type==='connector') return i.points.map(p=>turn(i,p))
   return []
 }
+let shapeGrip
+function setShapeGrip(grip = null) {
+  if (!grip && !shapeGrip) return
+  shapeGrip = grip
+  const cursor = (motion?.shapeResize || grip)?.cursor
+  if (cursor) canvas.style.setProperty('--shape-resize-cursor', cursor)
+  else canvas.style.removeProperty('--shape-resize-cursor')
+  refresh()
+}
+function polygonResizeGrip(i, p) {
+  const points = vertices[i.kind].map(([u, v]) => ({ x: i.x + u * i.w, y: i.y + v * i.h }))
+  let closest, best = Infinity
+  for (const [j, a] of points.entries()) {
+    const b = points[(j + 1) % points.length]
+    const dx = b.x - a.x, dy = b.y - a.y
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)))
+    const point = { x: a.x + t * dx, y: a.y + t * dy }
+    const d = distance(p, point)
+    if (d >= best) continue
+    const corner = t === 0 || t === 1
+    closest = { point, resizeX: dy !== 0 || corner, resizeY: dx !== 0 || corner }
+    best = d
+  }
+  return closest
+}
+function shapeResizeGrip(i, p, zoom) {
+  const { x, y, w, h, kind } = i
+  let point = p, resizeX, resizeY
+  let u = w ? (p.x - x) / w * 2 - 1 : Math.sign(p.x - x) || 1
+  let v = h ? (p.y - y) / h * 2 - 1 : Math.sign(p.y - y) || 1
+  const ellipse = kind === 'O' && w && h
+  const polygon = vertices[kind] && w && h
+  if (ellipse) {
+    // Find the closest point in the pointer's quadrant of the ellipse.
+    const a = w / 2, b = h / 2, px = Math.abs(u) * a, py = Math.abs(v) * b
+    let low = 0, high = Math.PI / 2
+    for (let j = 0; j < 32; j++) {
+      const angle = (low + high) / 2
+      const sin = Math.sin(angle), cos = Math.cos(angle)
+      const tangent = -a * sin * (a * cos - px) + b * cos * (b * sin - py)
+      if (tangent < 0) low = angle
+      else high = angle
+    }
+    const angle = (low + high) / 2
+    u = (u < 0 ? -1 : 1) * Math.cos(angle)
+    v = (v < 0 ? -1 : 1) * Math.sin(angle)
+    point = { x: x + (u + 1) * w / 2, y: y + (v + 1) * h / 2 }
+    const diagonalSlope = Math.tan(Math.PI / 8)
+    resizeX = Math.abs(u) >= Math.abs(v) * diagonalSlope
+    resizeY = Math.abs(v) >= Math.abs(u) * diagonalSlope
+  } else if (polygon) {
+    ({ point, resizeX, resizeY } = polygonResizeGrip(i, p))
+    u = (point.x - x) / w * 2 - 1
+    v = (point.y - y) / h * 2 - 1
+  } else {
+    const nearSide = (1 - Math.abs(u)) * w / 2 <= Math.min(10 / zoom, w / 4)
+    const nearEnd = (1 - Math.abs(v)) * h / 2 <= Math.min(10 / zoom, h / 4)
+    resizeX = nearSide || !nearEnd && Math.abs(u) >= Math.abs(v)
+    resizeY = nearEnd || !nearSide && Math.abs(v) > Math.abs(u)
+  }
+  const anchor = {
+    x: ellipse || polygon ? (u + 1) / 2 : Number(u >= 0),
+    y: ellipse || polygon ? (v + 1) / 2 : Number(v >= 0)
+  }
+  // On an ellipse the fixed point is the opposite point on the curve. A
+  // polygon or rectangle uses the opposite extent on each enabled axis.
+  const fixed = {
+    x: resizeX ? ellipse ? 1 - anchor.x : Number(u < 0) : anchor.x,
+    y: resizeY ? ellipse ? 1 - anchor.y : Number(v < 0) : anchor.y
+  }
+  return { point, anchor, fixed }
+}
+function shapeGripAt(e, hit) {
+  if (e.pointerType !== 'mouse' || tool !== 'V' || !inlineEditor.hidden ||
+      e.shiftKey || e.ctrlKey || e.metaKey || canvas.classList.contains('pan')) return null
+  if (hit === undefined) hit = hitAt(e)
+  if (!hit?.kind || linear(hit.kind) || hit.locked || motionLocked(hit) ||
+      selected.size > 1 && selected.has(hit.id) ||
+      hit.groupId && !e.altKey && !selected.has(hit.id)) return null
+
+  const p = cursorPoint(e), zoom = camera.view.zoom, list = objects()
+  if (list.length === 1 && !motionLocked(list[0]) &&
+      [handle(list[0]), ...resizeGrips(list[0])].some(q => distance(q, p) * zoom < 10)) return null
+  const local = turn(hit, p, -1)
+  if (!shapeHit(hit, local, true)) return null
+  const grip = shapeResizeGrip(hit, local, zoom)
+  const { anchor, fixed } = grip
+  const angle = Math.atan2(Math.sign(anchor.y - fixed.y), Math.sign(anchor.x - fixed.x)) + radians(hit)
+  const cursors = ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize']
+  const direction = Math.round(angle / (Math.PI / 4))
+  return { ...grip, item: hit, cursor: cursors[(direction % 4 + 4) % 4] }
+}
+function resizeShape(i, grip, from, to) {
+  const start = turn(i, from, -1), end = turn(i, to, -1)
+  const { anchor, fixed } = grip
+  const extent = (size, delta, span) => {
+    if (!span || Math.abs(delta) * camera.view.zoom < 1e-7) return size
+    return Math.max(Math.min(1, size), size + delta / span)
+  }
+  const w = extent(i.w, end.x - start.x, anchor.x - fixed.x)
+  const h = extent(i.h, end.y - start.y, anchor.y - fixed.y)
+  if (w === i.w && h === i.h) return null
+  // Transform the new center from the original local axes into board coordinates.
+  const c = centerOf(i)
+  const next = turn(i, { x: c.x + (.5 - fixed.x) * (w - i.w), y: c.y + (.5 - fixed.y) * (h - i.h) })
+  return transform(i, { x: next.x - w / 2, y: next.y - h / 2, w, h })
+}
 function startMotion(e,hit) {
   const p=cursorPoint(e), list=objects()
+  const shapeResize = shapeGripAt(e, hit)
+  if (shapeResize) {
+    selectItems([hit])
+    motion = { id: e.pointerId, p, hit, shapeResize }
+    setShapeGrip(shapeResize)
+    canvas.setPointerCapture(e.pointerId)
+    return
+  }
+  setShapeGrip()
   if(hit&&!selected.has(hit.id)&&!e.altKey) hit=rootOf(hit)
   const single=list.length===1&&!motionLocked(list[0])&&list[0]
   const endpoint=single?.type==='connector'?single.points.findIndex(q=>distance(turn(single,q),p)*camera.view.zoom<9):-1
@@ -371,7 +487,10 @@ function moveMotion(e) {
   if(!m.active&&distance(m.p,p)*camera.view.zoom<3) return
   m.active=true
   let x=p.x-m.p.x,y=p.y-m.p.y
-  if(m.sizing) {
+  if (m.shapeResize) {
+    const resized = resizeShape(m.hit, m.shapeResize, m.p, p)
+    m.update = resized ? [resized] : undefined
+  } else if(m.sizing) {
     m.copy=false
     const i=m.list[0],q=turn(i,p,-1)
     let n
@@ -415,6 +534,7 @@ function stopMotion(cancel) {
   if(!m) return
   hints=[]
   motion=null
+  setShapeGrip()
   canvas.releasePointerCapture(m.id)
   if(!cancel&&!m.active&&m.area) {
     if(!m.shift||!selected.delete(m.area.id)) selected.add(m.area.id)
@@ -458,6 +578,18 @@ function overlay() {
     }
   }
   const dots=hints.slice()
+  const grip = motion?.shapeResize || shapeGrip
+  if (grip && !drag && !wheelStart && inlineEditor.hidden && !canvas.classList.contains('pan')) {
+    const n = motion?.update?.[0]
+    const { item, point, anchor, fixed } = grip
+    const p = turn(item, n ? {
+      x: point.x + (anchor.x - fixed.x) * (n.w - item.w),
+      y: point.y + (anchor.y - fixed.y) * (n.h - item.h)
+    } : point)
+    ctx.fillStyle = 'white'
+    ctx.fillRect(p.x - 4/zoom, p.y - 4/zoom, 8/zoom, 8/zoom)
+    ctx.strokeRect(p.x - 4/zoom, p.y - 4/zoom, 8/zoom, 8/zoom)
+  }
   if(!motion&&list.length===1&&!motionLocked(list[0]))
     dots.push(...resizeGrips(list[0]))
   for(const p of dots) {
