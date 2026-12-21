@@ -179,19 +179,23 @@ function hitAt(e, includeLabels=false, draftItem) {
 
 function visibleAreaHeading(pointer) {
   const point = cursorPoint(pointer)
-  for (const item of paintOrder(items).reverse()) {
+  const ordered = paintOrder(items)
+  const heading = ordered.findLastIndex(item => isArea(item) && areaHeadingHit(item, turn(item, point, -1)))
+  if (heading === -1) return
+  for (let index = ordered.length - 1; index > heading; index--) {
+    const item = ordered[index]
     if (item.type === 'group') continue
     const local = turn(item, point, -1)
     const inside = local.x >= item.x && local.x <= item.x + item.w &&
       local.y >= item.y && local.y <= item.y + item.h
     if (isArea(item)) {
-      if (areaHeadingHit(item, local)) return item
       if (inside && item.transparency === 0) return
     } else if (item.kind) {
       if (shapeHit(item, local) ||
           (linear(item.kind) && item.text && item.rich && textLabelHit(textLayout(ctx, item), local))) return
     } else if (inside && (item.type !== 'text' || visibleTextHit(item, pointer))) return
   }
+  return ordered[heading]
 }
 
 let previousPanelSelection = ''
