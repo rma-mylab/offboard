@@ -1149,6 +1149,68 @@ for (const channel of ['chrome', 'msedge']) {
     }
   })
 
+  test(channel + ' パネル文字の確定後もクリック先の操作を実行', async t => {
+    const browser = await chromium.launch({ channel, headless: true })
+    try {
+      const page = await browser.newPage({ offline: true, viewport: { width: 1280, height: 800 } })
+      await page.goto(pathToFileURL(join(process.cwd(), 'dist/offboard.html')).href)
+      const text = page.locator('#boardTextInput')
+      const saved = () => page.evaluate(() => board.get(card.id).text)
+
+      await t.test('集中モードのファイルボタンと編集モードへの切り替え', async () => {
+        await openSampleFixture(page)
+        await page.locator('#focusMode').click()
+        await page.mouse.move(1, 1)
+        await text.fill('予定：')
+        const ime = await page.context().newCDPSession(page)
+        try {
+          await ime.send('Input.imeSetComposition', { text: '会議', selectionStart: 2, selectionEnd: 2 })
+          assert.equal(await page.evaluate(() => composing), true)
+          await page.locator('#file').click()
+          assert.equal(await page.evaluate(() => composing), false)
+        } finally {
+          await ime.detach()
+        }
+        assert.equal(await saved(), '予定：会議')
+        assert.equal(await page.locator('#files').evaluate(el => el.matches(':popover-open')), true)
+        await page.keyboard.press('Escape')
+        await text.fill('集中モードを出る前に反映')
+        await page.locator('#editMode').click()
+        assert.equal(await saved(), '集中モードを出る前に反映')
+        assert.equal(await page.locator('#editMode').getAttribute('aria-pressed'), 'true')
+      })
+
+      await t.test('キーボードで開いたエリア階層からの選択と移動', async () => {
+        await reloadSample(page)
+        const tree = page.locator('#areaTree')
+        await text.fill('エリアへ移動する前に反映')
+        const before = await page.evaluate(() => camera.view)
+        await page.locator('button[popovertarget=areaTree]').press('Enter')
+        assert.equal(await saved(), '')
+        await tree.getByRole('button', { name: '参考資料', exact: true }).click()
+        assert.equal(await saved(), 'エリアへ移動する前に反映')
+        assert.deepEqual(await page.evaluate(() => [...selected]), [await page.evaluate(() => notes.id)])
+        assert.notDeepEqual(await page.evaluate(() => camera.view), before)
+        assert.equal(await tree.evaluate(el => el.matches(':popover-open')), false)
+      })
+
+      await t.test('右クリックメニューからキャンバス上の文字編集を開始', async () => {
+        await reloadSample(page)
+        const contextMenu = page.locator('#context')
+        await text.fill('キャンバス上で続けて編集')
+        await page.locator('main > canvas').click({ button: 'right' })
+        assert.equal(await saved(), '')
+        await contextMenu.getByRole('menuitem', { name: '文字を編集', exact: true }).click()
+        assert.equal(await saved(), 'キャンバス上で続けて編集')
+        assert.equal(await page.locator('#inlineEditor').isVisible(), true)
+        assert.equal(await page.locator('#inlineEditor textarea').inputValue(), 'キャンバス上で続けて編集')
+        assert.equal(await contextMenu.evaluate(el => el.matches(':popover-open')), false)
+      })
+    } finally {
+      await browser.close()
+    }
+  })
+
   test(channel + ' 単一HTMLの初回起動と遮断検知', async t => {
     const dir = mkdtempSync(join(tmpdir(), 'offboard-'))
     const file = join(dir, '初回 起動.html')

@@ -182,7 +182,9 @@ window.addEventListener('blur', () => {
 })
 
 canvas.onpointerdown = e => {
-  if (motion || gesture || drag || textDrag || composing) return
+  if (motion || gesture || drag || textDrag) return
+  if (panelTextActive && e.button === 0 && e.isPrimary) commitPanelText()
+  if (composing) return
   const right = e.button === 2 && e.pointerType === 'mouse'
   if (e.button > 1 && !right) return
   e.preventDefault()
@@ -268,6 +270,12 @@ canvas.onpointercancel = canvas.onlostpointercapture = e => {
   if (drag?.id === e.pointerId) endDrag(true)
 }
 
+function commitPanelText(options) {
+  // Blurring the input lets the browser finish the IME composition before we read the draft.
+  if (composing) input.blur()
+  commit(options)
+}
+
 function commit({ focusCanvas = true } = {}) {
   const memo=board.get(input.dataset.id)
   if(!memo||fullyLocked(memo)||motion||gesture||drag) return
@@ -276,10 +284,12 @@ function commit({ focusCanvas = true } = {}) {
   if (draftEdited) applyText(memo)
   syncBoard({ textApplied: true })
   if (['T','S'].includes(tool)) completeTool()
-  if (focusCanvas) canvas.focus({ preventScroll: true })
-  if (body.classList.contains('focus')) {
-    if (focusCanvas) canvas.focus()
-    body.classList.remove('peek')
+  if (focusCanvas) {
+    canvas.focus({ preventScroll: true })
+    if (body.classList.contains('focus')) {
+      canvas.focus()
+      body.classList.remove('peek')
+    }
   }
   announce('キャンバスに反映しました')
 }
