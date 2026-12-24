@@ -641,6 +641,14 @@ function overlay() {
 let preferredBasis='range'
 function setupEditing() {
   const panel=byId('editing')
+  const properties=byId('properties')
+  document.addEventListener('click', event => {
+    if (!panelTextActive || event.button !== 0 || !event.detail || event.target === canvas ||
+        properties.contains(event.target) ||
+        (colorPalette.contains(event.target) && properties.contains(colorSource))) return
+    // The click target is fixed now, even if applying the draft rebuilds the menu.
+    commitPanelText({ focusCanvas: false })
+  }, true)
   byId('basis').onchange=e=>{preferredBasis=e.target.value}
   byId('openTextEditor').onclick=()=>openPanelText()
   panelTextEditor.addEventListener('focusin',()=>{
