@@ -3,6 +3,7 @@
 const ofbdExtensions = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }
 const ofbdPath = a => 'assets/' + a.id + '.' + ofbdExtensions[a.type]
 const ofbdJson = v => new Blob([JSON.stringify(v)], { type: 'application/json' })
+const ofbdJsonDecoder = new TextDecoder('utf-8', { fatal: true })
 const ofbdPreviewWidth = 512
 const ofbdPreviewHeight = 320
 let ofbdBusy = false
@@ -19,9 +20,10 @@ async function ofbdEntry(entries, path, max) {
 async function ofbdReadJson(entries, path, max) {
   const blob = await ofbdEntry(entries, path, max)
   try {
-    return JSON.parse(zipDecoder.decode(await blob.arrayBuffer()))
-  } catch {
-    throw Error('JSON データが破損しています')
+    return parseOfbdJson(ofbdJsonDecoder.decode(await blob.arrayBuffer()))
+  } catch (error) {
+    if (error instanceof SyntaxError || error instanceof TypeError) throw Error('JSON データが破損しています')
+    throw error
   }
 }
 function ofbdLimitAssets(assets) {

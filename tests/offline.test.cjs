@@ -321,6 +321,42 @@ async function reloadSample(page) {
   await openSampleFixture(page)
 }
 
+test('縮小デコードした JPEG を含む .ofbd を保存して再読込できる', async () => {
+  const browser = await chromium.launch({
+    channel: 'chrome', headless: true, args: ['--max-decoded-image-size-mb=1']
+  })
+  try {
+    const url = pathToFileURL(join(process.cwd(), 'dist/offboard.html')).href
+    const page = await browser.newPage({ offline: true })
+    await page.goto(url)
+    const { bytes, dimensions } = await page.evaluate(async () => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 2000
+      canvas.height = 1500
+      const ctx = canvas.getContext('2d')
+      ctx.fillStyle = '#536b9a'
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg'))
+      await importImages([jpeg], { x: 0, y: 0 })
+      const { asset } = items.find(item => item.type === 'image')
+      const file = await encodeOfbd(board.snapshot(), currentOfbdSettings())
+      return { bytes: [...new Uint8Array(await file.arrayBuffer())], dimensions: imageMeta.get(asset) }
+    })
+    assert.deepEqual(dimensions, { w: 1000, h: 750 })
+    const fresh = await browser.newPage({ offline: true })
+    await fresh.goto(url)
+    const restored = await fresh.evaluate(async bytes => {
+      const file = new File([Uint8Array.from(bytes)], '縮小デコード.ofbd')
+      if (!await openOfbd(file)) throw Error(byId('status').textContent)
+      const { asset } = items.find(item => item.type === 'image')
+      return imageMeta.get(asset)
+    }, bytes)
+    assert.deepEqual(restored, dimensions)
+  } finally {
+    await browser.close()
+  }
+})
+
 for (const channel of ['chrome', 'msedge']) {
   test(channel + ' エリア名のインライン編集・空欄・配置の保存', async () => {
     const browser = await chromium.launch({ channel, headless: true })
@@ -1206,6 +1242,136 @@ for (const channel of ['chrome', 'msedge']) {
         assert.equal(await page.locator('#inlineEditor textarea').inputValue(), 'キャンバス上で続けて編集')
         assert.equal(await contextMenu.evaluate(el => el.matches(':popover-open')), false)
       })
+    } finally {
+      await browser.close()
+    }
+  })
+
+  test(channel + ' 旧版の .ofbd v1 を開き、不正なファイルから編集中の状態を守る', async () => {
+    const browser = await chromium.launch({ channel, headless: true })
+    try {
+      const page = await browser.newPage({ offline: true, viewport: { width: 1280, height: 800 } })
+      await page.goto(pathToFileURL(join(process.cwd(), 'dist/offboard.html')).href)
+      await page.evaluate(() => { window.showOpenFilePicker = undefined })
+      const openFromMenu = async file => {
+        const chooser = page.waitForEvent('filechooser')
+        await page.locator('#file').press('Enter')
+        await page.locator('#openBoard').press('Enter')
+        await (await chooser).setFiles(file)
+      }
+      const legacyPath = join(__dirname, 'fixtures', 'legacy-v1-5642afb.ofbd')
+      await openFromMenu(legacyPath)
+      await page.waitForFunction(() => !ofbdBusy && byId('status').textContent === 'ボードを開きました')
+      const old = await page.evaluate(() => {
+        const memo = board.get('legacy-card'), image = board.get('legacy-image'), line = board.get('legacy-link')
+        return {
+          name: currentOfbdSettings().name,
+          ids: items.map(i => i.id),
+          memo: [memo.text, memo.areaId, memo.groupId, memo.lock, memo.rich.runs[0].style.bold],
+          image: [image.asset === board.get('legacy-image-copy').asset, imageMeta.get(image.asset),
+            image.flipX, image.crop],
+          ports: [line.start, line.end]
+        }
+      })
+      assert.deepEqual(old, {
+        name: '旧版互換ボード',
+        ids: ['legacy-area', 'legacy-group', 'legacy-card', 'legacy-image', 'legacy-image-copy', 'legacy-link'],
+        memo: ['旧版のメモ {「引用」} " \\', 'legacy-area', 'legacy-group', 'position', true],
+        image: [true, { w: 24, h: 16 }, true, [1, 2, 3, 4]],
+        ports: [{ targetId: 'legacy-card', side: 'right' }, { targetId: 'legacy-image', side: 'left' }]
+      })
+
+      await page.evaluate(() => {
+        const memo = board.get('legacy-card')
+        board.edit({ update: [{ ...memo, x: 20 }] })
+        board.edit({ update: [{ ...memo, x: 30 }] })
+        board.undo()
+        selectItems([memo])
+        syncBoard()
+        navigate({ x: 150, y: 70, zoom: 1.2 })
+      })
+      const text = page.locator('#boardTextInput')
+      await text.fill('まだ反映していない編集')
+      await text.evaluate(el => el.setSelectionRange(2, 5, 'backward'))
+      const state = () => ({
+        revision: board.revision, settings: currentOfbdSettings(), name: byId('boardName').textContent,
+        past: camera.past, future: camera.future, selected: [...selected], undo: board.canUndo, redo: board.canRedo,
+        saved: board.get('legacy-card').text, draft: input.value, range: [input.selectionStart, input.selectionEnd],
+        direction: input.selectionDirection, editing: panelTextActive, changed: draftEdited,
+        dirty: hasUnsavedChanges()
+      })
+      const before = await page.evaluate(state)
+      assert.equal(before.undo && before.redo && before.editing && before.changed && before.dirty, true)
+      const legacy = readFileSync(legacyPath)
+      await openFromMenu({
+        name: 'incomplete.ofbd', mimeType: 'application/zip', buffer: legacy.subarray(0, -1)
+      })
+      await page.waitForFunction(() => !ofbdBusy && byId('status').textContent.startsWith('ボードを開けません'))
+      assert.deepEqual(await page.evaluate(state), before)
+
+      const outcomes = await page.evaluate(async () => {
+        const good = await encodeOfbd(board.snapshot(), currentOfbdSettings())
+        const entries = new Map([...await readStoredZip(good)].map(([name, { blob }]) => [name, blob]))
+        const manifest = JSON.parse(await entries.get('manifest.json').text())
+        const payload = JSON.parse(await entries.get('board.json').text())
+        const makeZip = entries => writeStoredZip({
+          size: entries.length, [Symbol.iterator]: () => entries.values()
+        }, { namePattern: /./ })
+        const replace = (name, blob) => makeZip([...new Map(entries).set(name, blob)])
+        const rename = name => makeZip([...entries].map(([path, blob]) =>
+          [path === 'manifest.json' ? name : path, blob]))
+        const original = await good.arrayBuffer()
+        const corrupt = change => {
+          const view = new DataView(original.slice(0))
+          change(view)
+          return new Blob([view.buffer])
+        }
+        const unicodeEscape = '\\u0076ersion'
+        const tests = [
+          ['BOM 付きのパス', rename('\uFEFFmanifest.json'), /ZIP/],
+          ['許可外のパス', rename('../manifest.json'), /ZIP/],
+          ['重複するパス', makeZip([...entries, ['manifest.json', entries.get('manifest.json')]]), /ZIP/],
+          ['CRC 不一致', corrupt(view => {
+            const offset = 30 + 'manifest.json'.length
+            view.setUint8(offset, view.getUint8(offset) ^ 1)
+          }), /ZIP/],
+          ['圧縮方式の不一致', corrupt(view => view.setUint16(8, 8, true)), /ZIP/],
+          ['ZIP 容量超過', new Blob(Array(111).fill(new Blob([new Uint8Array(1_000_000)]))), /ZIP/],
+          ['重複する版', replace('manifest.json',
+            new Blob(['{"version":2,"' + unicodeEscape + '":1,"format":"offboard","assets":[]}'])), /重複/],
+          ['入れ子の重複', replace('board.json', new Blob([JSON.stringify(payload)
+            .replace('"zoom":1.2', '"zoom":2,"zoom":1.2')])), /重複/],
+          ['JSON の深さ', replace('board.json', new Blob(['['.repeat(17) + '0' + ']'.repeat(17)])), /入れ子/],
+          ['不明な版', replace('manifest.json', ofbdJson({ ...manifest, version: 2 })), /バージョン/],
+          ['画像寸法の不一致', replace('manifest.json', ofbdJson({
+            ...manifest, assets: manifest.assets.map(a => ({ ...a, w: a.w + 1 }))
+          })), /寸法/],
+          ['画像の合計画素数超過', replace('manifest.json', ofbdJson({
+            ...manifest, assets: Array.from({ length: 5 }, (_, n) =>
+              ({ id: String(n).repeat(64), type: 'image/png', w: 4000, h: 4000, bytes: 1 }))
+          })), /画素数/],
+          ['グループの循環', replace('board.json', ofbdJson({
+            ...payload, items: payload.items.map(i => i.type === 'group' ? { ...i, groupId: i.id } : i)
+          })), /開けません/]
+        ]
+        const originalItems = items, originalAssets = [...imageBitmaps]
+        const checked = []
+        for (const [name, archive, error] of tests) {
+          await openOfbd(new File([await archive], 'invalid.ofbd'))
+          const status = byId('status').textContent
+          if (!status.startsWith('ボードを開けません') || !error.test(status))
+            throw Error(name + ' ' + status)
+          if (items !== originalItems || imageBitmaps.size !== originalAssets.length ||
+              originalAssets.some(([asset, bitmap]) => imageBitmaps.get(asset) !== bitmap))
+            throw Error(name + ' ボードまたは画像キャッシュが変更されました')
+          checked.push(name)
+        }
+        return checked
+      })
+      assert.equal(outcomes.length, 13)
+      assert.deepEqual(await page.evaluate(state), before)
+      await text.press('Enter')
+      assert.equal(await page.evaluate(() => board.get('legacy-card').text), 'まだ反映していない編集')
     } finally {
       await browser.close()
     }

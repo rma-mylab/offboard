@@ -2,7 +2,6 @@
 
 // Version 1 uses a bounded ZIP32 STORE profile. The original images are already compressed.
 const zipEncoder = new TextEncoder()
-const zipDecoder = new TextDecoder('utf-8', { fatal: true })
 const ZIP_MAX = 110_000_000
 const ZIP_ENTRIES = 1027
 const ZIP_NAME = /^(?:manifest\.json|board\.json|preview\.png|assets\/[a-f0-9]{64}\.(?:png|jpg|webp))$/
@@ -82,7 +81,10 @@ async function readStoredZip(blob) {
       dir.getUint32(p + 30, true) === 0 && dir.getUint16(p + 34, true) === 0 &&
       dir.getUint32(p + 42, true) === offset && nameLength <= 82 &&
       p + 46 + nameLength <= size && dataStart + length <= start)
-    const name = zipDecoder.decode(bytes.subarray(p + 46, p + 46 + nameLength))
+    const nameBytes = bytes.subarray(p + 46, p + 46 + nameLength)
+    // Match the literal ASCII path, including its first byte.
+    zipCheck(nameBytes.every(byte => byte >= 0x21 && byte <= 0x7e))
+    const name = String.fromCharCode(...nameBytes)
     zipCheck(ZIP_NAME.test(name) && !entries.has(name))
     const header = new Uint8Array(await blob.slice(offset, dataStart).arrayBuffer())
     const local = new DataView(header.buffer)

@@ -4,6 +4,7 @@ const OFBD_ASSETS = 1024
 const OFBD_JSON = 8_000_000
 const OFBD_MANIFEST = 512_000
 const OFBD_PREVIEW = 1_000_000
+const OFBD_JSON_DEPTH = 16
 const ofbdNumber = (min, max) => v => Number.isFinite(v) && v >= min && v <= max
 const ofbdEnum = (...values) => v => values.includes(v)
 const ofbdString = max => v => typeof v === 'string' && v.length <= max
@@ -20,6 +21,36 @@ const ofbdInteger = (min, max) => v => Number.isSafeInteger(v) && v >= min && v 
 function ofbdCheck(ok, message = 'ボードデータが .ofbd v1 の形式と一致しません') {
   if (!ok) throw Error(message)
 }
+
+function parseOfbdJson(text) {
+  const containers = []
+  // Check nesting and member names before JSON.parse discards repeated keys.
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i]
+    if (char === '{' || char === '[') {
+      ofbdCheck(containers.length < OFBD_JSON_DEPTH, 'JSON の入れ子が上限を超えています')
+      containers.push(char === '{' ? new Set() : null)
+    } else if (char === '}' || char === ']') {
+      containers.pop()
+    } else if (char === '"') {
+      const start = i++
+      while (i < text.length && text[i] !== '"') {
+        if (text[i] === '\\') i++
+        i++
+      }
+      const keys = containers.at(-1)
+      if (!keys) continue
+      let next = i + 1
+      while (next < text.length && ' \t\r\n'.includes(text[next])) next++
+      if (text[next] !== ':') continue
+      const key = JSON.parse(text.slice(start, i + 1))
+      ofbdCheck(!keys.has(key), 'JSON に重複した項目名があります')
+      keys.add(key)
+    }
+  }
+  return JSON.parse(text)
+}
+
 function ofbdRecord(value, required, optional = {}) {
   return value !== null && typeof value === 'object' && !Array.isArray(value) &&
     Object.entries(required).every(([k, valid]) => Object.hasOwn(value, k) && valid(value[k])) &&
