@@ -268,7 +268,7 @@ canvas.onpointercancel = canvas.onlostpointercapture = e => {
   if (drag?.id === e.pointerId) endDrag(true)
 }
 
-function commit() {
+function commit({ focusCanvas = true } = {}) {
   const memo=board.get(input.dataset.id)
   if(!memo||fullyLocked(memo)||motion||gesture||drag) return
   if(composing) return
@@ -276,9 +276,9 @@ function commit() {
   if (draftEdited) applyText(memo)
   syncBoard({ textApplied: true })
   if (['T','S'].includes(tool)) completeTool()
-  canvas.focus({ preventScroll: true })
+  if (focusCanvas) canvas.focus({ preventScroll: true })
   if (body.classList.contains('focus')) {
-    canvas.focus()
+    if (focusCanvas) canvas.focus()
     body.classList.remove('peek')
   }
   announce('キャンバスに反映しました')

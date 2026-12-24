@@ -641,6 +641,15 @@ function overlay() {
 let preferredBasis='range'
 function setupEditing() {
   const panel=byId('editing')
+  const properties=byId('properties')
+  document.addEventListener('pointerdown', event => {
+    if (!panelTextActive || event.button !== 0 || !event.isPrimary ||
+        properties.contains(event.target) ||
+        colorPalette.contains(event.target) && properties.contains(colorSource)) return
+    // Let the browser finish the IME composition before reading the draft or changing selection.
+    if (composing) input.blur()
+    commit({ focusCanvas: false })
+  }, true)
   byId('basis').onchange=e=>{preferredBasis=e.target.value}
   byId('openTextEditor').onclick=()=>openPanelText()
   panelTextEditor.addEventListener('focusin',()=>{

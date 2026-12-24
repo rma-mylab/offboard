@@ -1066,6 +1066,89 @@ for (const channel of ['chrome', 'msedge']) {
     }
   })
 
+  test(channel + ' 編集パネル外クリックで文字とIME変換を確定', async () => {
+    const browser = await chromium.launch({ channel, headless: true })
+    try {
+      const page = await browser.newPage({ offline: true, viewport: { width: 1280, height: 800 } })
+      await page.goto(pathToFileURL(join(process.cwd(), 'dist/offboard.html')).href)
+      await page.evaluate(() => {
+        openStarterBoard(true)
+        const rich = { base: initialStyle, box: initialBox, runs: [] }
+        const shape = board.create('drawing', {
+          z: 3, kind: 'R', format: defaults, x: -240, y: -120, w: 140, h: 80, text: '図形', rich
+        })
+        const sticky = board.create('sticky', {
+          z: 4, x: 100, y: -120, w: 140, h: 80, paper: paperColors[0], text: '付箋', rich
+        })
+        commitScene({ add: [shape, sticky] })
+        syncBoard()
+      })
+      const text = page.locator('#boardTextInput')
+      const editing = page.locator('#properties[data-text-editing]')
+      const canvas = page.locator('main > canvas')
+      const clickAt = (x, y) => canvas.evaluate((el, { x, y }) => ({
+        x: width / 2 + (x - camera.view.x) * camera.view.zoom,
+        y: height / 2 + (y - camera.view.y) * camera.view.zoom
+      }), { x, y }).then(position => canvas.click({ position }))
+      const saved = () => page.evaluate(() => items.filter(i => i.type === 'drawing' || i.type === 'sticky')
+        .map(i => i.text))
+      const shape = () => clickAt(-170, -80)
+      const sticky = () => clickAt(170, -80)
+      const openEditor = () => page.locator('#openTextEditor').click()
+      await shape()
+      await openEditor()
+      await text.fill('編集した図形')
+      await page.locator('#rich-color').click()
+      await page.locator('#basicColors button[title="#2563eb"]').click()
+      assert.equal(await editing.count(), 1)
+      assert.deepEqual(await saved(), ['図形', '付箋'])
+      await canvas.click({ position: { x: 4, y: 4 } })
+      assert.equal(await editing.count(), 0)
+      assert.equal(await page.evaluate(() => selected.size), 0)
+      assert.deepEqual(await saved(), ['編集した図形', '付箋'])
+      assert.equal(await page.evaluate(() => items.find(i => i.type === 'drawing').rich.base.color), '#2563eb')
+
+      await sticky()
+      await openEditor()
+      await text.fill('取り消す付箋')
+      await page.locator('#discardTextDraft').click()
+      assert.deepEqual(await saved(), ['編集した図形', '付箋'])
+      await openEditor()
+      await text.fill('明示的に反映')
+      await page.locator('#draw').click()
+      assert.deepEqual(await saved(), ['編集した図形', '明示的に反映'])
+
+      await openEditor()
+      await text.fill('予定：')
+      const session = await page.context().newCDPSession(page)
+      try {
+        const compose = value => session.send('Input.imeSetComposition', {
+          text: value, selectionStart: value.length, selectionEnd: value.length
+        })
+        const revision = await page.evaluate(() => board.revision)
+        await compose('かいぎ')
+        await compose('会議')
+        assert.equal(await page.evaluate(() => composing), true)
+        assert.deepEqual(await saved(), ['編集した図形', '明示的に反映'])
+        await shape()
+        assert.equal(await editing.count(), 0)
+        assert.equal(await page.evaluate(() => composing), false)
+        assert.deepEqual(await saved(), ['編集した図形', '予定：会議'])
+        assert.equal(await page.evaluate(() => board.revision), revision + 1)
+        assert.equal(await page.evaluate(() => objects()[0]?.type), 'drawing')
+        await openEditor()
+        assert.equal(await text.inputValue(), '編集した図形')
+        await text.press('Escape')
+        await page.locator('#undo').click()
+        assert.deepEqual(await saved(), ['編集した図形', '明示的に反映'])
+      } finally {
+        await session.detach()
+      }
+    } finally {
+      await browser.close()
+    }
+  })
+
   test(channel + ' 単一HTMLの初回起動と遮断検知', async t => {
     const dir = mkdtempSync(join(tmpdir(), 'offboard-'))
     const file = join(dir, '初回 起動.html')
@@ -4258,7 +4341,8 @@ async function manualSaveTest(browser, url) {
     assert.equal(await get('pickers'), 0)
     await page.click('#draw')
     await page.locator('#rich-bold').check()
-    await save()
+    await page.locator('#file').press('Enter')
+    await page.locator('#writeBoard').press('Enter')
     assert.match(await page.textContent('#status'), /反映/)
     assert.equal(await get('pickers'), 0)
     await page.click('#draw')
