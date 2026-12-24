@@ -30,7 +30,8 @@ function inspectImage(bytes) {
 
   if (n >= 33 && d.getUint32(0) === 0x89504e47 && d.getUint32(4) === 0x0d0a1a0a) {
     if (!tag(12, 'IHDR') || d.getUint32(8) !== 13 || !validPngCrc(d, 12, 29)) return invalid()
-    checkImageSize(d.getUint32(16), d.getUint32(20))
+    const w = d.getUint32(16), h = d.getUint32(20)
+    checkImageSize(w, h)
     let data = false
     for (let p = 33; p + 12 <= n;) {
       const size = d.getUint32(p)
@@ -38,11 +39,11 @@ function inspectImage(bytes) {
       if (end > n || !validPngCrc(d, p + 4, end - 4) || tag(p + 4, 'IHDR')) return invalid()
       if (tag(p + 4, 'acTL')) return animated()
       if (tag(p + 4, 'IDAT')) data = true
-      if (tag(p + 4, 'IEND')) return data && !size && end === n ? 'image/png' : invalid()
+      if (tag(p + 4, 'IEND')) return data && !size && end === n ? { type: 'image/png', w, h } : invalid()
       p = end
     }
   } else if (n >= 4 && d.getUint16(0) === 0xffd8 && d.getUint16(n - 2) === 0xffd9) {
-    let frame = false
+    let frame
     for (let p = 2; p + 4 <= n;) {
       if (d.getUint8(p++) !== 0xff) return invalid()
       while (p < n && d.getUint8(p) === 0xff) p++
@@ -52,14 +53,14 @@ function inspectImage(bytes) {
       if (size < 2 || p + size > n) return invalid()
       if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
         if (size < 8 || frame) return invalid()
-        checkImageSize(d.getUint16(p + 5), d.getUint16(p + 3))
-        frame = true
+        frame = { w: d.getUint16(p + 5), h: d.getUint16(p + 3) }
+        checkImageSize(frame.w, frame.h)
       }
-      if (marker === 0xda) return frame && p + size < n - 2 ? 'image/jpeg' : invalid()
+      if (marker === 0xda) return frame && p + size < n - 2 ? { type: 'image/jpeg', ...frame } : invalid()
       p += size
     }
   } else if (n >= 20 && tag(0, 'RIFF') && tag(8, 'WEBP') && d.getUint32(4, true) === n - 8) {
-    let frame = false, p = 12
+    let frame, p = 12
     const u24 = q => d.getUint16(q, true) + d.getUint8(q + 2) * 65536
     for (; p + 8 <= n;) {
       const size = d.getUint32(p + 4, true), q = p + 8
@@ -74,17 +75,17 @@ function inspectImage(bytes) {
         if (frame) return invalid()
         if (tag(p, 'VP8 ')) {
           if (size < 10 || !tag(q + 3, '\x9d\x01\x2a')) return invalid()
-          checkImageSize(d.getUint16(q + 6, true) & 0x3fff, d.getUint16(q + 8, true) & 0x3fff)
+          frame = { w: d.getUint16(q + 6, true) & 0x3fff, h: d.getUint16(q + 8, true) & 0x3fff }
         } else {
           if (size < 5 || d.getUint8(q) !== 0x2f) return invalid()
           const header = d.getUint32(q + 1, true)
-          checkImageSize(1 + (header & 0x3fff), 1 + ((header >>> 14) & 0x3fff))
+          frame = { w: 1 + (header & 0x3fff), h: 1 + ((header >>> 14) & 0x3fff) }
         }
-        frame = true
+        checkImageSize(frame.w, frame.h)
       }
       p = end
     }
-    if (frame && p === n) return 'image/webp'
+    if (frame && p === n) return { type: 'image/webp', ...frame }
   }
   return invalid()
 }
@@ -92,8 +93,8 @@ function inspectImage(bytes) {
 async function identifyImage(file) {
   if (!file.size || file.size > IMAGE_MAX_BYTES) throw Error('画像は1枚20 MBまでです')
   const bytes = await file.arrayBuffer()
-  const type = inspectImage(bytes)
+  const format = inspectImage(bytes)
   const digest = await crypto.subtle.digest('SHA-256', bytes)
   const key = [...new Uint8Array(digest)].map(n => n.toString(16).padStart(2, '0')).join('')
-  return { type, key, bytes }
+  return { ...format, key, bytes }
 }

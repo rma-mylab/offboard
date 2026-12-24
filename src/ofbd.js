@@ -3,6 +3,7 @@
 const ofbdExtensions = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }
 const ofbdPath = a => 'assets/' + a.id + '.' + ofbdExtensions[a.type]
 const ofbdJson = v => new Blob([JSON.stringify(v)], { type: 'application/json' })
+const ofbdJsonDecoder = new TextDecoder('utf-8', { fatal: true })
 const ofbdPreviewWidth = 512
 const ofbdPreviewHeight = 320
 let ofbdBusy = false
@@ -19,9 +20,10 @@ async function ofbdEntry(entries, path, max) {
 async function ofbdReadJson(entries, path, max) {
   const blob = await ofbdEntry(entries, path, max)
   try {
-    return JSON.parse(zipDecoder.decode(await blob.arrayBuffer()))
-  } catch {
-    throw Error('JSON データが破損しています')
+    return parseOfbdJson(ofbdJsonDecoder.decode(await blob.arrayBuffer()))
+  } catch (error) {
+    if (error instanceof SyntaxError || error instanceof TypeError) throw Error('JSON データが破損しています')
+    throw error
   }
 }
 function ofbdLimitAssets(assets) {
@@ -89,9 +91,8 @@ async function decodeOfbd(file) {
     [...used].every(id => ids.has(id)) && entries.size === ids.size + 3)
   const preview = await ofbdEntry(entries, 'preview.png', OFBD_PREVIEW)
   const previewBytes = await preview.arrayBuffer()
-  const png = new DataView(previewBytes)
-  ofbdCheck(inspectImage(previewBytes) === 'image/png' &&
-    png.getUint32(16) === ofbdPreviewWidth && png.getUint32(20) === ofbdPreviewHeight)
+  const { type: previewType, w, h } = inspectImage(previewBytes)
+  ofbdCheck(previewType === 'image/png' && w === ofbdPreviewWidth && h === ofbdPreviewHeight)
   const thumbnail = await decodeImage(preview.slice(0, preview.size, 'image/png'))
   thumbnail.close()
   const assets = new Map(), bitmaps = new Map()
@@ -99,8 +100,11 @@ async function decodeOfbd(file) {
     for (const info of manifest.assets) {
       const raw = await ofbdEntry(entries, ofbdPath(info), info.bytes)
       ofbdCheck(raw.size === info.bytes)
-      const { type, key, bytes } = await identifyImage(raw)
+      const { type, key, bytes, w, h } = await identifyImage(raw)
       ofbdCheck(type === info.type && key === info.id, '埋め込み画像の形式またはハッシュが一致しません')
+      // Image orientation can swap the encoded dimensions. Check the displayed order after decoding.
+      ofbdCheck((w === info.w && h === info.h) ||
+        (h === info.w && w === info.h), '埋め込み画像の寸法が一致しません')
       // 同じファイルを上書きした後も、編集中の画像と履歴から読み出せるようにする。
       const asset = imageRefs.get(key)?.deref() || new Blob([bytes], { type })
       const bitmap = imageBitmaps.get(asset) || await decodeImage(asset)
@@ -110,7 +114,7 @@ async function decodeOfbd(file) {
     }
     const records = payload.items.map(({ assetId, ...item }) => {
       if (item.type !== 'image') return item
-      const { asset, info } = assets.get(assetId)
+      const { asset } = assets.get(assetId)
       const [l,t,r,b] = item.crop || [0,0,0,0]
       ofbdCheck(100 - l - r > 0 && 100 - t - b > 0)
       return { ...item, asset }
