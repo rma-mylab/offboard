@@ -321,6 +321,42 @@ async function reloadSample(page) {
   await openSampleFixture(page)
 }
 
+test('縮小デコードした JPEG を含む .ofbd を保存して再読込できる', async () => {
+  const browser = await chromium.launch({
+    channel: 'chrome', headless: true, args: ['--max-decoded-image-size-mb=1']
+  })
+  try {
+    const url = pathToFileURL(join(process.cwd(), 'dist/offboard.html')).href
+    const page = await browser.newPage({ offline: true })
+    await page.goto(url)
+    const { bytes, dimensions } = await page.evaluate(async () => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 2000
+      canvas.height = 1500
+      const ctx = canvas.getContext('2d')
+      ctx.fillStyle = '#536b9a'
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg'))
+      await importImages([jpeg], { x: 0, y: 0 })
+      const { asset } = items.find(item => item.type === 'image')
+      const file = await encodeOfbd(board.snapshot(), currentOfbdSettings())
+      return { bytes: [...new Uint8Array(await file.arrayBuffer())], dimensions: imageMeta.get(asset) }
+    })
+    assert.deepEqual(dimensions, { w: 1000, h: 750 })
+    const fresh = await browser.newPage({ offline: true })
+    await fresh.goto(url)
+    const restored = await fresh.evaluate(async bytes => {
+      const file = new File([Uint8Array.from(bytes)], '縮小デコード.ofbd')
+      if (!await openOfbd(file)) throw Error(byId('status').textContent)
+      const { asset } = items.find(item => item.type === 'image')
+      return imageMeta.get(asset)
+    }, bytes)
+    assert.deepEqual(restored, dimensions)
+  } finally {
+    await browser.close()
+  }
+})
+
 for (const channel of ['chrome', 'msedge']) {
   test(channel + ' エリア名のインライン編集・空欄・配置の保存', async () => {
     const browser = await chromium.launch({ channel, headless: true })
